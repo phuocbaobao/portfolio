@@ -7,8 +7,6 @@ author: "Bao Huynh"
 readTime: "10 min read"
 ---
 
-# The Python GIL: A Love-Hate Story (That’s Mostly Hate) and Its Wild New Ending
-
 If you’ve been hanging around the Python watercooler long enough, you’ve heard the whispers. You’ve seen the frustrated Stack Overflow posts. You’ve mentioned "multithreading" at a party and watched a senior engineer stare blankly into the middle distance while clutching their drink
 
 > They are traumatized by the **GIL**.

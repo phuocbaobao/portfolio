@@ -1,0 +1,34 @@
+---
+interface Props {
+  /** Execution number. Leave out for a cell that hasn't run. */
+  n?: number;
+  class?: string;
+  id?: string;
+}
+const { n, class: className, id } = Astro.props;
+---
+
+<section class:list={['cell', className]} id={id} data-cell>
+  <span class="n" data-n aria-hidden="true">In [{n ?? ' '}]</span>
+  <p class="code"><code><slot name="code" /></code><slot name="action" /></p>
+  <div class="out"><slot /></div>
+</section>
+
+<style is:global>
+  .cell { display: grid; grid-template-columns: var(--gutter-n) minmax(0, 1fr); gap: 0.75rem 0.875rem; margin-top: clamp(2.1rem, 4.5cqw, 3.75rem); }
+  .cell .n { font: 400 0.75rem/1 var(--mono); color: var(--ink-soft); padding-top: 1.3rem; white-space: pre; }
+  .cell .code {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.875rem; min-height: 3.375rem; max-width: none;
+    padding: 0.8rem 1rem; background: var(--ground); border-radius: 6px;
+    font: 400 clamp(0.8125rem, 1.7cqw, 1rem) / 1.6 var(--mono); font-stretch: 87.5%;
+  }
+  .cell code { font: inherit; min-width: 0; overflow-wrap: anywhere; }
+  .cell .f { color: var(--green); }
+  .cell .s { color: var(--rust); }
+  .cell .out { grid-column: 2; min-width: 0; }
+  @container (max-width: 640px) {
+    .cell { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+    .cell .n { padding: 0; }
+    .cell .out { grid-column: 1; }
+  }
+</style>
