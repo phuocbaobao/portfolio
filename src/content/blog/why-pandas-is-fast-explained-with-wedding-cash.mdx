@@ -15,7 +15,7 @@ At a Vietnamese wedding, guests don't bring toasters. They bring cash, in envelo
 
 A lot of pandas code spends its time opening envelopes too. Say you have a million orders and need price times quantity. With `apply` it takes almost 3 seconds, and with `iterrows` more than 11. Multiply the two columns directly and it takes about 1 millisecond.
 
-![Buff Doge vs. Cheems meme. The muscular dog is df["price"] * df["qty"], 1.3 ms. The sad little dog is a loop over iterrows, 11.7 seconds.](../../assets/pandas-doge-en.jpg)
+![Buff Doge vs. Cheems meme. The muscular dog is df["price"] * df["qty"], 1.3 ms. The sad little dog is a loop over iterrows, 11.7 seconds.](../../assets/pandas-doge.jpg)
 
 How can the same multiplication be that much slower? The answer is in how pandas stores your data.
 
@@ -336,7 +336,7 @@ The money was already in neat stacks, and now it's going back into envelopes so 
 11.7 s ± 34.4 ms per loop
 ```
 
-![Panik Kalm Panik meme. Panik: a for loop over 1 million rows. Kalm: just switch to apply(). Panik: apply() is also a loop.](../../assets/pandas-panik-en.jpg)
+![Panik Kalm Panik meme. Panik: a for loop over 1 million rows. Kalm: just switch to apply(). Panik: apply() is also a loop.](../../assets/pandas-panik.jpg)
 
 Here are all the options on the same million rows. I'll get to `zip` in the next section.
 

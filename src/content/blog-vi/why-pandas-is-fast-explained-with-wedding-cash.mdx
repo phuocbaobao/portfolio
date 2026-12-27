@@ -14,7 +14,7 @@ Tiệc cưới tan, hai vợ chồng ngồi trên giường, trước mặt là 
 
 Code pandas nhiều khi cũng ngồi mở phong bì như vậy. Ví dụ có một triệu đơn hàng, cần lấy giá nhân số lượng. Dùng `apply` mất gần 3 giây, dùng `iterrows` mất hơn 11 giây. Còn nhân thẳng hai cột với nhau thì chỉ khoảng 1 mili giây.
 
-![Meme Buff Doge và Cheems: df["price"] * df["qty"] cơ bắp cuồn cuộn, 1,3 ms. Vòng lặp iterrows ngồi buồn, 11,7 giây.](../../assets/pandas-doge-vi.jpg)
+![Meme Buff Doge và Cheems: df["price"] * df["qty"] cơ bắp cuồn cuộn, 1,3 ms. Vòng lặp iterrows ngồi buồn, 11,7 giây.](../../assets/pandas-doge.jpg)
 
 Cùng một phép nhân mà sao chênh nhau dữ vậy? Câu trả lời nằm ở cách pandas cất dữ liệu.
 
@@ -335,7 +335,7 @@ Tiền đang xếp cọc gọn gàng, tự nhiên lại nhét vào phong bì r�
 11.7 s ± 34.4 ms per loop
 ```
 
-![Meme Panik Kalm Panik: "Vòng lặp for chạy 1 triệu dòng" thì hoảng, "Đổi qua apply() cho nhanh" thì bình tĩnh, "apply() cũng là vòng lặp" lại hoảng.](../../assets/pandas-panik-vi.jpg)
+![Meme Panik Kalm Panik: "A for loop over 1 million rows" thì hoảng, "Just switch to apply()" thì bình tĩnh, "apply() is also a loop" lại hoảng.](../../assets/pandas-panik.jpg)
 
 Đây là kết quả của tất cả các cách, cùng chạy trên một triệu dòng. Cách dùng `zip` mình sẽ nói ở phần sau.
 
