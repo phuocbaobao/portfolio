@@ -1,197 +1,81 @@
 ---
-import Navigation from '../components/Navigation.vue';
+import '@fontsource-variable/instrument-sans';
+import '@fontsource-variable/martian-mono/wdth.css';
 import '../styles/global.css';
+import { site, links } from '../lib/site';
 
 interface Props {
-  title?: string;
-  description?: string;
+  title: string;
+  description: string;
 }
-
-const { 
-  title = 'Portfolio - Fullstack Developer',
-  description = 'Portfolio website showcasing my work as a fullstack developer'
-} = Astro.props;
-
-const currentPath = Astro.url.pathname;
+const { title, description } = Astro.props;
+const path = Astro.url.pathname.replace(/\/$/, '') || '/';
+const nav = [
+  { label: 'About', href: '/about' },
+  { label: 'Blog', href: '/blog' },
+  { label: 'Contact', href: '/contact' },
+];
 ---
 
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content={description} />
-  <meta name="generator" content={Astro.generator} />
-  
-  <!-- SEO Meta Tags -->
-  <title>{title}</title>
-  <meta property="og:title" content={title} />
-  <meta property="og:description" content={description} />
-  <meta property="og:type" content="website" />
-  
-  <!-- Favicon -->
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  
-  <!-- Google Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-</head>
-<body>
-  <!-- Navigation -->
-  <Navigation client:load currentPath={currentPath} />
-  
-  <!-- Main Content -->
-  <main>
-    <slot />
-  </main>
-  
-  <!-- Footer -->
-  <footer class="footer">
-    <div class="container">
-      <div class="footer-content">
-        <div class="footer-section">
-          <h3 class="footer-title">Portfolio</h3>
-          <p class="footer-text">Fullstack Developer passionate about creating modern and efficient web applications.</p>
-        </div>
-        
-        <div class="footer-section">
-          <h4 class="footer-subtitle">Quick Links</h4>
-          <ul class="footer-links">
-            <li><a href="/">Home</a></li>
-            <li><a href="/about">About</a></li>
-            <li><a href="/blog">Blog</a></li>
-            <li><a href="/contact">Contact</a></li>
-          </ul>
-        </div>
-        
-        <div class="footer-section">
-          <h4 class="footer-subtitle">Connect</h4>
-          <div class="social-links">
-            <a href="https://github.com/phuocbaobao" target="_blank" rel="noopener noreferrer" class="social-link">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
-              </svg>
-            </a>
-            <a href="https://www.linkedin.com/in/huynh-phuoc-bao-38208a172" target="_blank" rel="noopener noreferrer" class="social-link">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/>
-              </svg>
-            </a>
-            <a href="https://www.credly.com/users/bao-huynh-phuoc" target="_blank" rel="noopener noreferrer" class="social-link">
-              <svg width="24" height="24" viewBox="6 6 36 36">
-                <path fill="currentColor" d="m42,37c0,2.76-2.24,5-5,5H11c-2.76,0-5-2.24-5-5V11c0-2.76,2.24-5,5-5h26c2.76,0,5,2.24,5,5v26Z"></path>
-                <path fill="var(--color-bg-tertiary)" d="m33.77,27.04c-.71-.5-1.68-.32-2.18.39-2.14,2.96-5.22,5.57-9.58,5.57s-4.62-7.88-2-13c1.61-3.14,3.87-5.73,5.84-5.72,1.39,0,2.18,1.26,1.8,2.6-.46,1.63-.51,2.72-.51,2.81-.04.96.71,1.77,1.68,1.8.02,0,.04.01.07.01.93,0,1.7-.74,1.74-1.68,0-.03.18-3.31,2.78-6.77.63-.84.39-2.07-.57-2.59-.77-.42-1.75-.14-2.27.56-.15.2-.29.39-.42.59-.14.2-.4.27-.62.17-7.7-3.47-12.07,3.86-13.51,7.23-3,7-3,18,5.62,18,7.22,0,10.63-4.75,12.6-7.79.46-.71.27-1.66-.42-2.14-.01,0-.02-.02-.03-.02Z"></path>
-              </svg>
-            </a>
-          </div>
-        </div>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#ffffff" />
+    <title>{title}</title>
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
+    <meta property="og:image" content={new URL('/og.png', Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Bao Huynh. I turn messy work into software. Beside it, a portrait of Bao drawn in code." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-head">
+      <div class="wrap">
+        <a class="name" href="/" aria-current={path === '/' ? 'page' : undefined}>{site.name}</a>
+        <nav aria-label="Main">
+          {nav.map((n) => (
+            <a
+              href={n.href}
+              aria-current={path === n.href ? 'page' : path.startsWith(n.href + '/') ? 'true' : undefined}
+            >{n.label}</a>
+          ))}
+        </nav>
       </div>
-      
-      <div class="footer-bottom">
-        <p>&copy; {new Date().getFullYear()} Portfolio. All rights reserved.</p>
+    </header>
+    <main id="main"><slot /></main>
+    <footer>
+      <div class="wrap">
+        <p>{site.name}, Da Nang, Vietnam</p>
+        <ul>
+          <li><a href={`mailto:${site.email}`}>Email</a></li>
+          {links.map((l) => <li><a href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a></li>)}
+        </ul>
       </div>
-    </div>
-  </footer>
-</body>
+    </footer>
+  </body>
 </html>
 
 <style>
-  .footer {
-    background: var(--color-bg-secondary);
-    border-top: 1px solid var(--color-border);
-    padding: var(--spacing-3xl) 0 var(--spacing-lg);
-    margin-top: var(--spacing-3xl);
-  }
-  
-  .footer-content {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-    gap: var(--spacing-xl);
-    margin-bottom: var(--spacing-xl);
-  }
-  
-  .footer-section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-sm);
-  }
-  
-  .footer-title {
-    font-size: var(--text-2xl);
-    background: var(--gradient-primary);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    margin-bottom: var(--spacing-xs);
-  }
-  
-  .footer-subtitle {
-    font-size: var(--text-lg);
-    color: var(--color-text);
-    margin-bottom: var(--spacing-xs);
-  }
-  
-  .footer-text {
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-  }
-  
-  .footer-links {
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-xs);
-  }
-  
-  .footer-links a {
-    color: var(--color-text-secondary);
-    font-size: var(--text-sm);
-    transition: color var(--transition-fast);
-  }
-  
-  .footer-links a:hover {
-    color: var(--color-primary);
-  }
-  
-  .social-links {
-    display: flex;
-    gap: var(--spacing-sm);
-  }
-  
-  .social-link {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius-lg);
-    background: var(--color-bg-tertiary);
-    color: var(--color-text-secondary);
-    transition: all var(--transition-base);
-  }
-  
-  .social-link:hover {
-    background: var(--gradient-primary);
-    color: white;
-    transform: translateY(-3px);
-  }
-  
-  .footer-bottom {
-    text-align: center;
-    padding-top: var(--spacing-lg);
-    border-top: 1px solid var(--color-border);
-  }
-  
-  .footer-bottom p {
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-  }
-  
-  @media (max-width: 768px) {
-    .footer-content {
-      grid-template-columns: 1fr;
-      gap: var(--spacing-lg);
-    }
-  }
+  .skip { position: absolute; left: 1rem; top: -4rem; z-index: 10; background: var(--ink); color: #fff; padding: 0.6rem 1rem; }
+  .skip:focus { top: 1rem; }
+  .site-head { background: var(--paper); }
+  .site-head .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 1.1rem; }
+  .name { font-weight: 640; text-decoration: none; white-space: nowrap; }
+  nav { display: flex; gap: clamp(0.9rem, 3vw, 2.25rem); }
+  nav a { text-decoration: none; font-weight: 500; padding-block: 0.6rem; }
+  nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 0.45em; text-decoration-color: var(--green); }
+  @media (hover: hover) { nav a:hover { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 0.45em; } }
+  footer { background: var(--ground); color: var(--ink); padding-block: 2rem; font-size: var(--step--1); }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1.75rem 4rem; }
+  footer ul { display: flex; flex-wrap: wrap; gap: 0.5rem 1.6rem; }
 </style>

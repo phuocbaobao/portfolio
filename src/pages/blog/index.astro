@@ -1,0 +1,68 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { formatDate } from '../../lib/site';
+
+const posts = (await getCollection('blog')).sort((a, b) => +b.data.date - +a.data.date);
+const tags = [...new Set(posts.flatMap((p) => p.data.tags))].sort();
+---
+
+<BaseLayout title="Blog by Bao Huynh" description="Notes on Python, databases and building software, by Bao Huynh.">
+  <header class="page-head">
+    <div class="wrap">
+      <h1>Sharing is learning</h1>
+      <p class="lead">I understand something properly once I've had to explain it. These are the explanations.</p>
+    </div>
+  </header>
+
+  <section class="section wrap">
+    {tags.length > 1 && (
+      <div class="filter" role="group" aria-label="Filter by tag">
+        <button type="button" aria-pressed="true" data-tag="">All</button>
+        {tags.map((t) => <button type="button" aria-pressed="false" data-tag={t}>{t}</button>)}
+      </div>
+    )}
+    <ul class="posts">
+      {posts.map((p) => (
+        <li data-tags={JSON.stringify(p.data.tags)}>
+          <div class="meta">
+            <time datetime={p.data.date.toISOString().slice(0, 10)}>{formatDate(p.data.date)}</time>
+            {p.data.readTime && <span>{p.data.readTime}</span>}
+            <span>{p.data.tags.join(', ')}</span>
+          </div>
+          <div>
+            <h2><a href={`/blog/${p.id}`}>{p.data.title}</a></h2>
+            <p>{p.data.description}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  </section>
+</BaseLayout>
+
+<script>
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-tag]');
+  const items = document.querySelectorAll<HTMLElement>('[data-tags]');
+  buttons.forEach((b) =>
+    b.addEventListener('click', () => {
+      const tag = b.dataset.tag;
+      buttons.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+      items.forEach((i) => { i.hidden = !!tag && !JSON.parse(i.dataset.tags!).includes(tag); });
+    }),
+  );
+</script>
+
+<style>
+  .filter { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 2.5rem; }
+  .filter button { border: 0; border-radius: 3px; background: var(--ground); padding: 0.55rem 1rem; font-weight: 600; cursor: pointer; }
+  .filter button[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .posts { display: grid; gap: clamp(2.5rem, 5vw, 4rem); }
+  .posts li { display: grid; gap: 0.9rem 3rem; }
+  .posts li[hidden] { display: none; }
+  .meta { display: flex; flex-wrap: wrap; gap: 0.1rem 1.2rem; color: var(--ink-soft); font-size: var(--step--1); }
+  h2 { font-size: var(--step-2); line-height: 1.15; max-width: 24em; }
+  h2 a { text-decoration-color: transparent; text-decoration-thickness: 3px; transition: text-decoration-color 160ms ease; }
+  @media (hover: hover) { h2 a:hover { text-decoration-color: var(--rust); } }
+  .posts p { margin-top: 0.8rem; }
+  @media (min-width: 800px) { .posts li { grid-template-columns: 12rem 1fr; } .meta { flex-direction: column; } }
+</style>
