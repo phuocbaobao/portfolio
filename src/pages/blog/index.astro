@@ -1,43 +1,65 @@
 ---
 import { getCollection } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import Cell from '../../components/Cell.astro';
+import GilChart from '../../components/GilChart.astro';
+import Notebook from '../../components/Notebook.astro';
+import PostMeta from '../../components/PostMeta.astro';
 import { formatDate } from '../../lib/site';
 
-const posts = (await getCollection('blog')).sort((a, b) => +b.data.date - +a.data.date);
-const tags = [...new Set(posts.flatMap((p) => p.data.tags))].sort();
+const [latest, ...older] = (await getCollection('blog')).sort((a, b) => +b.data.date - +a.data.date);
+const tags = [...new Set(older.flatMap((p) => p.data.tags))].sort();
+
+/** Drawings a post can ask for with `cover` in its frontmatter. */
+const covers = { gil: GilChart };
+const Cover = latest?.data.cover && covers[latest.data.cover];
 ---
 
 <BaseLayout title="Blog by Bao Huynh" description="Notes on Python, databases and building software, by Bao Huynh.">
-  <header class="page-head">
-    <div class="wrap">
+  <Notebook>
+    <Cell n={1}>
+      <Fragment slot="code"><span class="f">help</span>(bao.blog)</Fragment>
       <h1>Sharing is learning</h1>
-      <p class="lead">I understand something properly once I've had to explain it. These are the explanations.</p>
-    </div>
-  </header>
+      <p class="lead intro">I understand something properly once I've had to explain it. These are the explanations.</p>
+    </Cell>
 
-  <section class="section wrap">
-    {tags.length > 1 && (
-      <div class="filter" role="group" aria-label="Filter by tag">
-        <button type="button" aria-pressed="true" data-tag="">All</button>
-        {tags.map((t) => <button type="button" aria-pressed="false" data-tag={t}>{t}</button>)}
-      </div>
-    )}
-    <ul class="posts">
-      {posts.map((p) => (
-        <li data-tags={JSON.stringify(p.data.tags)}>
-          <div class="meta">
-            <time datetime={p.data.date.toISOString().slice(0, 10)}>{formatDate(p.data.date)}</time>
-            {p.data.readTime && <span>{p.data.readTime}</span>}
-            <span>{p.data.tags.join(', ')}</span>
-          </div>
+    {latest && (
+      <Cell n={2}>
+        <Fragment slot="code">bao.blog.<span class="f">latest</span>()</Fragment>
+        <div class:list={['latest', { covered: Cover }]}>
           <div>
-            <h2><a href={`/blog/${p.id}`}>{p.data.title}</a></h2>
-            <p>{p.data.description}</p>
+            <h2><a href={`/blog/${latest.id}`}>{latest.data.title}</a></h2>
+            <p class="description">{latest.data.description}</p>
+            <PostMeta post={latest} />
+            <p class="cta"><a class="btn" href={`/blog/${latest.id}`}>Read the post</a></p>
           </div>
-        </li>
-      ))}
-    </ul>
-  </section>
+          {Cover && <Cover cover />}
+        </div>
+      </Cell>
+    )}
+
+    {older.length > 0 && (
+      <Cell n={3}>
+        <Fragment slot="code">bao.blog.posts[<span class="s">1</span>:]</Fragment>
+        <h2 class="sr-only">Older posts</h2>
+        {tags.length > 1 && (
+          <div class="chips" role="group" aria-label="Filter by tag">
+            <button type="button" aria-pressed="true" data-tag="">All</button>
+            {tags.map((t) => <button type="button" aria-pressed="false" data-tag={t}>{t}</button>)}
+          </div>
+        )}
+        <ul class="posts">
+          {older.map((p) => (
+            <li data-tags={JSON.stringify(p.data.tags)}>
+              <time datetime={p.data.date.toISOString().slice(0, 10)}>{formatDate(p.data.date)}</time>
+              <h3><a href={`/blog/${p.id}`}>{p.data.title}</a></h3>
+              <span>{p.data.tags.join(', ')}</span>
+            </li>
+          ))}
+        </ul>
+      </Cell>
+    )}
+  </Notebook>
 </BaseLayout>
 
 <script>
@@ -53,16 +75,20 @@ const tags = [...new Set(posts.flatMap((p) => p.data.tags))].sort();
 </script>
 
 <style>
-  .filter { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 2.5rem; }
-  .filter button { border: 0; border-radius: 3px; background: var(--ground); padding: 0.55rem 1rem; font-weight: 600; cursor: pointer; }
-  .filter button[aria-pressed='true'] { background: var(--ink); color: #fff; }
-  .posts { display: grid; gap: clamp(2.5rem, 5vw, 4rem); }
-  .posts li { display: grid; gap: 0.9rem 3rem; }
+  .lead.intro { max-width: 44ch; }
+  .latest { display: grid; gap: 1.75rem clamp(1.5rem, 4cqw, 3.5rem); align-items: center; padding-top: 0.5rem; }
+  .latest.covered { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  .latest h2 { font-size: clamp(1.7rem, 3.5cqw, 3.1rem); max-width: 22em; }
+  h2 a, h3 a { text-decoration-color: transparent; text-decoration-thickness: 3px; text-underline-offset: 0.12em; transition: text-decoration-color 160ms ease; }
+  @media (hover: hover) and (pointer: fine) { h2 a:hover, h3 a:hover { text-decoration-color: var(--rust); } }
+  .description { margin-top: 1rem; max-width: 56ch; }
+
+  .posts { margin-top: 0.4rem; }
+  .posts li { display: grid; grid-template-columns: clamp(9.5rem, 14cqw, 11.5rem) minmax(0, 1fr) max-content; gap: 0.25rem 1.5rem; align-items: baseline; padding-block: 1.1rem; border-bottom: 1px solid #cfdbd3; }
   .posts li[hidden] { display: none; }
-  .meta { display: flex; flex-wrap: wrap; gap: 0.1rem 1.2rem; color: var(--ink-soft); font-size: var(--step--1); }
-  h2 { font-size: var(--step-2); line-height: 1.15; max-width: 24em; }
-  h2 a { text-decoration-color: transparent; text-decoration-thickness: 3px; transition: text-decoration-color 160ms ease; }
-  @media (hover: hover) { h2 a:hover { text-decoration-color: var(--rust); } }
-  .posts p { margin-top: 0.8rem; }
-  @media (min-width: 800px) { .posts li { grid-template-columns: 12rem 1fr; } .meta { flex-direction: column; } }
+  .posts h3 { font-size: clamp(1.125rem, 2cqw, 1.5rem); line-height: 1.25; letter-spacing: -0.015em; }
+  .posts time, .posts span { color: var(--ink-soft); }
+
+  @container (max-width: 900px) { .latest.covered { grid-template-columns: minmax(0, 1fr); } }
+  @container (max-width: 640px) { .posts li { grid-template-columns: 1fr; } }
 </style>

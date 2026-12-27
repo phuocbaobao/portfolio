@@ -1,17 +1,19 @@
 ---
 import '../styles/notebook.css';
 
-/** Page frame for notebook pages. Put two cells and a `.figure` in the `top` slot. */
+/** Page frame for notebook pages. `top` is optional: two cells with a `.figure` beside them. */
 interface Props {
   /** The figure has two parts: the first sits beside cell 1, the second beside cell 2. */
   framed?: boolean;
+  /** Added to the `top` area, for pages that lay it out differently. */
+  class?: string;
 }
-const { framed } = Astro.props;
+const { framed, class: className } = Astro.props;
 ---
 
 <div class="notebook">
   <div class="inner">
-    <div class:list={['top', { framed }]}><slot name="top" /></div>
+    {Astro.slots.has('top') && <div class:list={['top', { framed }, className]}><slot name="top" /></div>}
     <slot />
   </div>
 </div>

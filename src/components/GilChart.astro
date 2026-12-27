@@ -1,0 +1,139 @@
+---
+/** Two threads sharing the GIL, or running without it. `cover` is the still version. */
+interface Props { cover?: boolean }
+const { cover = false } = Astro.props;
+
+// `on` and `off` are the time slots, with and without the GIL. Waiting only happens with it.
+const threads = [
+  { id: 1, runs: [{ text: 'Run', on: 0, off: 0 }, { text: 'Finish', on: 2, off: 1 }], waits: [1], locks: [0, 2], releases: [1, 3] },
+  { id: 2, runs: [{ text: 'Run', on: 1, off: 0 }, { text: 'Finish', on: 3, off: 1 }], waits: [0, 2], locks: [1, 3], releases: [2, 4] },
+];
+const events = (t: (typeof threads)[number]) =>
+  [...t.locks.map((at) => ({ at, what: 'lock' })), ...t.releases.map((at) => ({ at, what: 'release' }))].sort((a, b) => a.at - b.at);
+const [first, second] = threads;
+---
+
+<div class:list={['gil', { cover }]} data-gil="on">
+  {!cover && (
+    <>
+      <p class="bar"><code>sys.<span class="f">_is_gil_enabled</span>()</code><button type="button" class="run" data-run>Run</button></p>
+      <div class="chips" role="group" aria-label="Python build">
+        <button type="button" aria-pressed="true" data-build="on">With the GIL</button>
+        <button type="button" aria-pressed="false" data-build="off">Free-threaded</button>
+      </div>
+    </>
+  )}
+  <div class="plot" data-plot role="img" aria-label="Thread 1 locks the GIL and runs while Thread 2 waits. It releases the GIL, Thread 2 locks it and runs, and they keep taking turns until both finish.">
+    <div class="events top">{events(first).map((e) => <span style={`--at:${e.at}`} data-edge={e.at === 0 ? 'start' : undefined}><b>GIL</b> <b>{e.what}</b> <b>T1</b></span>)}<em>No GIL to lock or release</em></div>
+    {threads.map((t) => (
+      <>
+        <span class="name" style={`grid-row:${t.id + 1}`}>Thread {t.id}</span>
+        <div class="lane" style={`grid-row:${t.id + 1}`}>
+          {t.waits.map((at) => <span class="wait" style={`--on:${at}`}><span>Waits</span></span>)}
+          {t.runs.map((r) => <span class="work" style={`--on:${r.on};--off:${r.off}`}>{r.text}</span>)}
+        </div>
+      </>
+    ))}
+    <div class="events bottom">{events(second).map((e) => <span style={`--at:${e.at}`} data-edge={e.at === 4 ? 'end' : undefined}><b>GIL</b> <b>{e.what}</b> <b>T2</b></span>)}</div>
+    <div class="switches">{[1, 2, 3].map((at) => <i style={`--at:${at}`}></i>)}</div>
+  </div>
+  {!cover && (
+    <>
+      <p class="answer" aria-live="polite"><code data-value>True</code> <span data-caption>Only the thread that holds the GIL runs. The other one waits until it is released.</span></p>
+      <p class="note">Simplified: two CPU-heavy threads with equal work, on two cores.</p>
+    </>
+  )}
+</div>
+
+<script>
+  document.querySelectorAll<HTMLElement>('.gil:not(.cover)').forEach((chart) => {
+    const $ = (s: string) => chart.querySelector<HTMLElement>(s)!;
+    const plot = $('[data-plot]');
+    const label = plot.getAttribute('aria-label')!;
+    const caption = $('[data-caption]').textContent!;
+    const builds = chart.querySelectorAll<HTMLButtonElement>('[data-build]');
+    const play = () => {
+      plot.classList.remove('go');
+      void plot.offsetWidth; // restart the timeline
+      plot.classList.add('go');
+    };
+    builds.forEach((b) =>
+      b.addEventListener('click', () => {
+        const on = b.dataset.build === 'on';
+        builds.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+        chart.dataset.gil = b.dataset.build;
+        $('[data-value]').textContent = on ? 'True' : 'False';
+        $('[data-caption]').textContent = on ? caption : 'There is no GIL to hold, so both threads run at once and finish in half the time.';
+        plot.setAttribute('aria-label', on ? label : 'Thread 1 and Thread 2 run at the same time, without waiting, and both finish in half the time.');
+        play();
+      }),
+    );
+    $('[data-run]').addEventListener('click', play);
+  });
+</script>
+
+<style>
+  .gil { --slot: 700ms; container: gil / inline-size; font-size: 1.0625rem; line-height: 1.6; }
+  .bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.875rem; min-height: 3.375rem; max-width: none; padding: 0.6rem 1rem;
+    background: var(--ground); border-radius: 6px; font: 400 clamp(0.8125rem, 2.4cqw, 1rem) / 1.6 var(--mono); font-stretch: 87.5%;
+  }
+  .bar code { font: inherit; padding: 0; background: none; color: inherit; }
+  .f { color: var(--green); }
+  .run { flex: none; border: 0; border-radius: 5px; background: var(--green); color: #fff; padding: 0.4rem 0.9rem; font: 600 0.875rem/1.5 var(--sans); cursor: pointer; transition: transform 160ms var(--ease-out); }
+  .run:active { transform: scale(0.97); }
+  .chips { margin: 0.75rem 0 1.25rem; }
+
+  .plot { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.5rem 0.9rem; align-items: center; }
+  .name { font-weight: 640; font-size: 0.9375rem; }
+  .lane { display: grid; grid-template-columns: repeat(4, 1fr); height: 3.1rem; background: var(--ground); border-radius: 4px; }
+  .work, .wait { grid-row: 1; grid-column: calc(var(--on) + 1); display: grid; align-items: center; justify-items: center; font-size: 0.9375rem; }
+  .work { background: var(--green); color: #fff; font-weight: 600; border-radius: 4px; }
+  .wait { color: var(--ink-soft); background: linear-gradient(90deg, var(--ink-soft) 40%, transparent 0) center / 8px 1.5px repeat-x; }
+  .wait span { background: var(--ground); padding-inline: 0.4rem; }
+
+  .events { grid-column: 2; position: relative; height: 3rem; font-size: 0.8125rem; line-height: 1.25; color: var(--rust); font-weight: 600; }
+  .events > span { position: absolute; left: calc(var(--at) * 25%); transform: translateX(-50%); text-align: center; white-space: nowrap; }
+  .events b { font-weight: inherit; }
+  .events b:last-child { display: block; }
+  .events.top > span, .events em { bottom: 0; }
+  .events.bottom > span { top: 0; }
+  .events > [data-edge='start'] { transform: none; text-align: left; }
+  .events > [data-edge='end'] { transform: translateX(-100%); text-align: right; }
+  .events em { position: absolute; left: 0; font-style: normal; color: var(--ink-soft); visibility: hidden; }
+  .switches { grid-column: 2; grid-row: 2 / 4; align-self: stretch; position: relative; pointer-events: none; }
+  .switches i { position: absolute; inset-block: -0.35rem; left: calc(var(--at) * 25% - 1.5px); width: 3px; background: var(--rust); box-shadow: 0 0 0 2px #fff; }
+
+  /* Rows are explicit, because the switch lines overlap both lanes. */
+  .events.top { grid-row: 1; }
+  .name { grid-column: 1; }
+  .lane { grid-column: 2; }
+  .events.bottom { grid-row: 4; }
+
+  [data-gil='off'] .work { grid-column: calc(var(--off) + 1); }
+  [data-gil='off'] :is(.wait, .events > span, .switches) { visibility: hidden; }
+  [data-gil='off'] .events em { visibility: visible; }
+
+  .go .work { animation: work var(--slot) linear calc(var(--on) * var(--slot)) backwards; }
+  [data-gil='off'] .go .work { animation-delay: calc(var(--off) * var(--slot)); }
+  .go .wait { animation: work var(--slot) linear calc(var(--on) * var(--slot)) backwards; }
+  .go .events > span, .go .switches i { animation: show 1ms linear calc(var(--at) * var(--slot)) backwards; }
+  @keyframes work { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  @keyframes show { from { opacity: 0; } }
+
+  .answer { margin-top: 1rem; min-height: 3.2em; font-weight: 560; }
+  .answer code { font: 400 0.9em var(--mono); font-stretch: 87.5%; color: var(--rust); background: none; padding: 0; margin-right: 0.35rem; }
+  .note { color: var(--ink-soft); font-size: var(--step--1); }
+
+  @container gil (max-width: 480px) {
+    .events { height: 3.6rem; font-size: 0.75rem; }
+    .events b { display: block; }
+    .work, .wait, .name { font-size: 0.8125rem; }
+    .plot { column-gap: 0.6rem; }
+    .wait span { padding-inline: 0.2rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .go .work, .go .wait, .go .events > span, .go .switches i { animation: none; }
+    .run:active { transform: none; }
+  }
+</style>

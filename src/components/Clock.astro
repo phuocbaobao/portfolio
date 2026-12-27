@@ -1,0 +1,32 @@
+---
+/** Da Nang's clock, and how far it is from the visitor's. */
+---
+
+<p class="clock" data-clock>
+  <span class="time" data-time>UTC+7</span>
+  <span><span data-day>My time</span> in Da&nbsp;Nang<br /><span data-gap>Vietnam</span></span>
+</p>
+
+<script>
+  const clock = document.querySelector('[data-clock]')!;
+  const zone = { timeZone: 'Asia/Ho_Chi_Minh' };
+  const put = (name: string, text: string) => { clock.querySelector(`[data-${name}]`)!.textContent = text; };
+  function tick() {
+    const now = new Date();
+    const gap = 7 + now.getTimezoneOffset() / 60;
+    const hours = `${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'hour' : 'hours'}`;
+    put('time', now.toLocaleTimeString('en-GB', { ...zone, hour: '2-digit', minute: '2-digit' }));
+    put('day', now.toLocaleDateString('en-US', { ...zone, weekday: 'long' }));
+    put('gap', gap === 0 ? 'Same time as you' : `${hours} ${gap > 0 ? 'ahead of' : 'behind'} you`);
+    setTimeout(tick, 60_000 - (now.getTime() % 60_000));
+  }
+  tick();
+</script>
+
+<style>
+  .clock {
+    display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 0.4rem 1.1rem; max-width: none;
+    padding: 0.9rem 1rem; border-radius: 6px; background: var(--ground); line-height: 1.35; white-space: nowrap;
+  }
+  .time { font: 500 clamp(1.75rem, 3cqw, 2.5rem)/1 var(--mono); font-stretch: 75%; letter-spacing: -0.04em; color: var(--green); }
+</style>
