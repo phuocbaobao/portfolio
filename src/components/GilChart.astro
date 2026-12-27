@@ -1,36 +1,57 @@
 ---
 /** Two threads sharing the GIL, or running without it. `cover` is the still version. */
-interface Props { cover?: boolean }
-const { cover = false } = Astro.props;
+interface Props { cover?: boolean; lang?: 'en' | 'vi' }
+const { cover = false, lang = 'en' } = Astro.props;
+
+const t = {
+  en: {
+    play: 'Run', builds: 'Python build', on: 'With the GIL', off: 'Free-threaded',
+    run: 'Run', finish: 'Finish', wait: 'Waits', none: 'No GIL to lock or release',
+    onCaption: 'Only the thread that holds the GIL runs. The other one waits until it is released.',
+    offCaption: 'There is no GIL to hold, so both threads run at once and finish in half the time.',
+    onLabel: 'Thread 1 locks the GIL and runs while Thread 2 waits. It releases the GIL, Thread 2 locks it and runs, and they keep taking turns until both finish.',
+    offLabel: 'Thread 1 and Thread 2 run at the same time, without waiting, and both finish in half the time.',
+    note: 'Simplified: two CPU-heavy threads with equal work, on two cores.',
+  },
+  vi: {
+    play: 'Chạy thử', builds: 'Bản Python', on: 'Có GIL', off: 'Không GIL (free-threaded)',
+    run: 'Chạy', finish: 'Xong', wait: 'Chờ', none: 'Không còn GIL để khóa hay nhả',
+    onCaption: 'Thread nào giữ GIL thì được chạy. Thread kia phải chờ tới khi GIL được nhả ra.',
+    offCaption: 'Không ai phải giữ GIL nữa, nên hai thread chạy cùng lúc và xong trong nửa thời gian.',
+    onLabel: 'Thread 1 khóa GIL và chạy, Thread 2 chờ. Thread 1 nhả GIL, Thread 2 khóa lại và chạy. Hai thread cứ thay phiên như vậy cho tới khi xong.',
+    offLabel: 'Thread 1 và Thread 2 chạy cùng lúc, không phải chờ, và cùng xong trong nửa thời gian.',
+    note: 'Hình đã được đơn giản hóa: hai thread ngốn CPU, khối lượng việc bằng nhau, chạy trên hai core.',
+  },
+}[lang];
 
 // `on` and `off` are the time slots, with and without the GIL. Waiting only happens with it.
 const threads = [
-  { id: 1, runs: [{ text: 'Run', on: 0, off: 0 }, { text: 'Finish', on: 2, off: 1 }], waits: [1], locks: [0, 2], releases: [1, 3] },
-  { id: 2, runs: [{ text: 'Run', on: 1, off: 0 }, { text: 'Finish', on: 3, off: 1 }], waits: [0, 2], locks: [1, 3], releases: [2, 4] },
+  { id: 1, runs: [{ text: t.run, on: 0, off: 0 }, { text: t.finish, on: 2, off: 1 }], waits: [1], locks: [0, 2], releases: [1, 3] },
+  { id: 2, runs: [{ text: t.run, on: 1, off: 0 }, { text: t.finish, on: 3, off: 1 }], waits: [0, 2], locks: [1, 3], releases: [2, 4] },
 ];
-const events = (t: (typeof threads)[number]) =>
-  [...t.locks.map((at) => ({ at, what: 'lock' })), ...t.releases.map((at) => ({ at, what: 'release' }))].sort((a, b) => a.at - b.at);
+const events = (thread: (typeof threads)[number]) =>
+  [...thread.locks.map((at) => ({ at, what: 'lock' })), ...thread.releases.map((at) => ({ at, what: 'release' }))].sort((a, b) => a.at - b.at);
 const [first, second] = threads;
 ---
 
 <div class:list={['gil', { cover }]} data-gil="on">
   {!cover && (
     <>
-      <p class="bar"><code>sys.<span class="f">_is_gil_enabled</span>()</code><button type="button" class="run" data-run>Run</button></p>
-      <div class="chips" role="group" aria-label="Python build">
-        <button type="button" aria-pressed="true" data-build="on">With the GIL</button>
-        <button type="button" aria-pressed="false" data-build="off">Free-threaded</button>
+      <p class="bar"><code>sys.<span class="f">_is_gil_enabled</span>()</code><button type="button" class="run" data-run>{t.play}</button></p>
+      <div class="chips" role="group" aria-label={t.builds}>
+        <button type="button" aria-pressed="true" data-build="on">{t.on}</button>
+        <button type="button" aria-pressed="false" data-build="off">{t.off}</button>
       </div>
     </>
   )}
-  <div class="plot" data-plot role="img" aria-label="Thread 1 locks the GIL and runs while Thread 2 waits. It releases the GIL, Thread 2 locks it and runs, and they keep taking turns until both finish.">
-    <div class="events top">{events(first).map((e) => <span style={`--at:${e.at}`} data-edge={e.at === 0 ? 'start' : undefined}><b>GIL</b> <b>{e.what}</b> <b>T1</b></span>)}<em>No GIL to lock or release</em></div>
-    {threads.map((t) => (
+  <div class="plot" data-plot role="img" aria-label={t.onLabel} data-off-label={t.offLabel}>
+    <div class="events top">{events(first).map((e) => <span style={`--at:${e.at}`} data-edge={e.at === 0 ? 'start' : undefined}><b>GIL</b> <b>{e.what}</b> <b>T1</b></span>)}<em>{t.none}</em></div>
+    {threads.map((thread) => (
       <>
-        <span class="name" style={`grid-row:${t.id + 1}`}>Thread {t.id}</span>
-        <div class="lane" style={`grid-row:${t.id + 1}`}>
-          {t.waits.map((at) => <span class="wait" style={`--on:${at}`}><span>Waits</span></span>)}
-          {t.runs.map((r) => <span class="work" style={`--on:${r.on};--off:${r.off}`}>{r.text}</span>)}
+        <span class="name" style={`grid-row:${thread.id + 1}`}>Thread {thread.id}</span>
+        <div class="lane" style={`grid-row:${thread.id + 1}`}>
+          {thread.waits.map((at) => <span class="wait" style={`--on:${at}`}><span>{t.wait}</span></span>)}
+          {thread.runs.map((r) => <span class="work" style={`--on:${r.on};--off:${r.off}`}>{r.text}</span>)}
         </div>
       </>
     ))}
@@ -39,8 +60,8 @@ const [first, second] = threads;
   </div>
   {!cover && (
     <>
-      <p class="answer" aria-live="polite"><code data-value>True</code> <span data-caption>Only the thread that holds the GIL runs. The other one waits until it is released.</span></p>
-      <p class="note">Simplified: two CPU-heavy threads with equal work, on two cores.</p>
+      <p class="answer" aria-live="polite"><code data-value>True</code> <span data-caption data-off={t.offCaption}>{t.onCaption}</span></p>
+      <p class="note">{t.note}</p>
     </>
   )}
 </div>
@@ -63,8 +84,8 @@ const [first, second] = threads;
         builds.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
         chart.dataset.gil = b.dataset.build;
         $('[data-value]').textContent = on ? 'True' : 'False';
-        $('[data-caption]').textContent = on ? caption : 'There is no GIL to hold, so both threads run at once and finish in half the time.';
-        plot.setAttribute('aria-label', on ? label : 'Thread 1 and Thread 2 run at the same time, without waiting, and both finish in half the time.');
+        $('[data-caption]').textContent = on ? caption : $('[data-caption]').dataset.off!;
+        plot.setAttribute('aria-label', on ? label : plot.dataset.offLabel!);
         play();
       }),
     );
@@ -123,6 +144,7 @@ const [first, second] = threads;
 
   .answer { margin-top: 1rem; min-height: 3.2em; font-weight: 560; }
   .answer code { font: 400 0.9em var(--mono); font-stretch: 87.5%; color: var(--rust); background: none; padding: 0; margin-right: 0.35rem; }
+  .answer, .note { max-width: none; }
   .note { color: var(--ink-soft); font-size: var(--step--1); }
 
   @container gil (max-width: 480px) {

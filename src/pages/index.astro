@@ -3,8 +3,9 @@ import { getCollection } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Cell from '../components/Cell.astro';
 import Notebook from '../components/Notebook.astro';
+import PostMeta from '../components/PostMeta.astro';
 import { problems } from '../lib/problems';
-import { formatDate, site } from '../lib/site';
+import { site } from '../lib/site';
 
 const [latest] = (await getCollection('blog')).sort((a, b) => +b.data.date - +a.data.date);
 const first = problems[0];
@@ -107,7 +108,7 @@ const phases = [
       <Cell n={6}>
         <Fragment slot="code">bao.blog.<span class="f">latest</span>()</Fragment>
         <h2 class="post"><a href={`/blog/${latest.id}`}>{latest.data.title}</a></h2>
-        <p class="meta">{formatDate(latest.data.date)}{latest.data.readTime && `. ${latest.data.readTime}.`}</p>
+        <PostMeta post={latest} />
       </Cell>
     )}
 
@@ -218,7 +219,6 @@ const phases = [
 
   .post { font-size: clamp(1.25rem, 2.6cqw, 2rem); line-height: 1.2; letter-spacing: -0.02em; max-width: 24em; }
   .post a { text-decoration-color: var(--line); text-decoration-thickness: 2px; }
-  .meta { color: var(--ink-soft); margin-top: 0.4rem; }
 
   @container (max-width: 640px) {
     .answer { min-height: 3.8em; }
