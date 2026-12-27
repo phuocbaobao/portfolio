@@ -1,133 +1,277 @@
 ---
 import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import Cell from '../components/Cell.astro';
+import Notebook from '../components/Notebook.astro';
 import avatar from '../assets/avatar.jpg';
+import { site } from '../lib/site';
 
+const strengths = [
+  {
+    name: 'Planning and booking systems, built as microservices',
+    body: 'I lead the technical side of a platform that plans and books empty containers. It exchanges data with many other systems through REST APIs and Kafka events.',
+    tools: 'Python, Kafka, REST, Kubernetes',
+  },
+  {
+    name: 'Data pipelines, designed and migrated',
+    body: 'I design new pipelines and migrate existing ones, including a move from Pandas to Polars that made processing significantly faster. Spreadsheets are one of the sources I bring in.',
+    tools: 'Polars, DuckDB, Kafka, BigQuery',
+  },
+];
+
+// Wrap a skill in ** to highlight it.
+// Months are 'YYYY-MM'. `to` is the month the job ended; leave it out for the current one.
 const jobs = [
   {
-    when: 'Oct 2023 to now', role: 'Senior Software Engineer', company: 'ONE Tech Stop Vietnam',
+    role: 'Senior Software Engineer', company: 'ONE Tech Stop', when: 'Oct 2023 to now', from: '2023-10',
     points: [
-      'Lead the technical side of a Scrum team building the empty container planning and booking system for Ocean Network Express. It replaced manual Excel workflows and cut operating costs.',
-      'Integrate it with many other systems through REST APIs and Kafka events.',
-      'Migrated data processing from Pandas to Polars, which made it significantly faster.',
-      'Design the system architecture and database schemas.',
-      'Run the infrastructure on Google Cloud with Kubernetes and Helm, and the CI/CD pipelines in GitHub Actions.',
-      'Replaced offset pagination with cursor pagination to keep large lists fast.',
-      'Analyse and reshape data for forecasting with Polars and DuckDB.',
-      'Tuned background jobs on Celery and Redis.',
+      'Lead the technical side of a Scrum team building the empty container planning and booking system for Ocean Network Express, as **microservices**. It replaced manual Excel workflows and cut operating costs.',
+      'Integrate it with many other systems through **REST APIs** and **Kafka** events.',
+      'Design and migrate its **data pipelines**. Moving from Pandas to **Polars** made processing significantly faster.',
+      'Apply **AI-DLC** from AWS with the team, so we adapt to working with AI. New features ship 3× faster.',
+      'Design the architecture and **database schemas**, and run it on **Google Cloud** with **Kubernetes**, **Helm** and **GitHub Actions**.',
+      'Keep it responsive: **cursor pagination** for large lists, **Celery** and **Redis** for background jobs.',
     ],
   },
   {
-    when: 'May 2021 to Oct 2023', role: 'Software Engineer', company: 'ONE Tech Stop Vietnam',
+    role: 'Software Engineer', company: 'ONE Tech Stop', when: 'May 2021 to Oct 2023', from: '2021-05', to: '2023-09',
     points: [
-      'Built and maintained features for a tender management system in Django and Vue.js.',
+      'Built and maintained a tender management system in **Django** and **Vue.js**.',
       'Wrote the import that reads varied customer Excel formats into one data structure.',
-      'Moved Excel uploads directly to Google Cloud Storage to save server bandwidth.',
-      'Mentored junior developers.',
+      'Moved Excel uploads directly to **Google Cloud Storage** to save server bandwidth.',
+      '**Mentored** junior developers.',
     ],
   },
   {
-    when: 'Oct 2019 to Apr 2021', role: 'Junior Software Engineer', company: 'Hybrid Technologies',
+    role: 'Junior Software Engineer', company: 'Hybrid Technologies', when: 'Oct 2019 to Apr 2021', from: '2019-10', to: '2021-04',
     points: [
-      'Worked on a real estate system, including API and database design.',
-      'Optimised SQL for datasets with billions of records.',
-      'Handled spatial data with PostGIS and GeoJSON, and built interfaces in Vue.js.',
+      'Worked on a real estate system, including **API and database design**.',
+      'Optimised **SQL** for datasets with billions of records.',
+      'Handled spatial data with **PostGIS** and **GeoJSON**, and built interfaces in **Vue.js**.',
     ],
   },
   {
-    when: 'Nov 2018 to May 2019', role: 'Software Engineer Intern', company: 'Sioux High Tech Software',
-    points: ['Built a Flutter tablet app that welcomes visitors to the office, with a Go and MongoDB backend that notified staff through a Skype bot. The CMS was React.'],
+    role: 'Intern', company: 'Sioux High Tech Software', when: 'Nov 2018 to May 2019', from: '2018-11', to: '2019-05',
+    points: ['Built a **Flutter** tablet app that welcomes visitors to the office, with a **Go** and **MongoDB** backend that notified staff through a Skype bot. The CMS was **React**.'],
   },
   {
-    when: 'Mar to May 2018', role: 'Software Engineer Intern', company: 'Sun*',
-    points: ['Made an Android app for movie updates, with YouTube trailers, search by genre and offline favourites in SQLite.'],
+    role: 'Intern', company: 'Sun*', when: 'Mar to May 2018', from: '2018-03', to: '2018-05',
+    points: ['Made an **Android** app for movie updates, with YouTube trailers, search by genre and offline favourites in **SQLite**.'],
   },
 ];
-const skills = [
-  ['Backend', 'Python, Django, FastAPI, Litestar, Robyn, Go, Fastify'],
-  ['Frontend', 'Vue, Nuxt, React, Next.js, TypeScript, Tailwind CSS, Astro'],
-  ['Data', 'PostgreSQL, PostGIS, BigQuery, MongoDB, Redis, Kafka, Pandas, Polars, DuckDB'],
-  ['Infrastructure', 'Google Cloud, Kubernetes, Helm, Docker, GitHub Actions'],
-  ['Languages', 'Vietnamese, and English at C2 (EF SET)'],
-  ['Training', 'Professional Agile Leadership'],
-  ['Degree', 'Software Engineering, Duy Tan University, 2019'],
+const stack = [
+  ['backend', 'Python, Django, FastAPI, Litestar, Robyn, Go, Fastify'],
+  ['frontend', 'Vue, Nuxt, React, Next.js, TypeScript, Tailwind CSS, Astro'],
+  ['data', 'PostgreSQL, PostGIS, BigQuery, MongoDB, Redis, Kafka, Pandas, Polars, DuckDB'],
+  ['cloud', 'Google Cloud, Kubernetes, Helm, Docker, GitHub Actions'],
 ];
+const certificates = [
+  ['English at C2', 'EF SET, the highest level'],
+  ['Professional Agile Leadership', 'Training'],
+  ['Software Engineering degree', 'Duy Tan University, 2019'],
+];
+
+// The chart runs from January 2018 to the end of the year the site was built.
+const now = new Date();
+const years = Array.from({ length: now.getFullYear() - 2018 + 1 }, (_, i) => 2018 + i);
+const percent = (months: number) => `${((months / (years.length * 12)) * 100).toFixed(2)}%`;
+const month = (s: string) => { const [y, m] = s.split('-').map(Number); return (y - 2018) * 12 + m - 1; };
+const bar = (from: string, to = `${now.getFullYear()}-${now.getMonth() + 1}`) =>
+  `left:${percent(month(from))};width:${percent(month(to) - month(from) + 1)}`;
 ---
 
 <BaseLayout
   title="About Bao Huynh"
-  description="Senior full-stack engineer in Da Nang, Vietnam. Python, Django, Vue and Google Cloud."
+  description="Senior full-stack engineer in Da Nang, Vietnam. I build planning and booking systems as microservices, and design and migrate data pipelines."
 >
-  <section class="intro">
-    <div class="wrap">
-      <div class="text">
+  <Notebook framed>
+    <Fragment slot="top">
+      <Cell n={1}>
+        <Fragment slot="code"><span class="f">help</span>(bao)</Fragment>
         <h1>Python nerd from Da&nbsp;Nang</h1>
-        <p class="lead">
-          I'm Bao. I've been building software for a living since 2019: web apps, data tools and
-          the cloud they run on.
+        <p class="lead">I build planning and booking systems as microservices, and the data pipelines behind them.</p>
+        <p class="bio">
+          I've been building software for a living since 2019. I like the parts where many systems
+          have to agree with each other, and how we deal with the trade-offs. I&nbsp;care about code
+          the next person can read.
         </p>
-        <p>
-          Most of my work starts with a spreadsheet that has become too important to be a
-          spreadsheet. I like finding out how people really use it, then building something
-          that is faster and harder to break.
-        </p>
-        <p>
-          I care about code the next person can read. I also write about things I had to learn
-          the hard way, like <a href="/blog/the-python-gil-a-love-hate-story-and-its-wild-new">Python's GIL</a>.
-        </p>
-      </div>
-      <Image src={avatar} alt="Portrait of Bao, wearing glasses and a checked shirt" widths={[480, 800, 1200]} sizes="(max-width: 800px) 100vw, 45vw" loading="eager" />
-    </div>
-  </section>
+      </Cell>
 
-  <section class="section wrap">
-    <h2>Where I've worked</h2>
-    <ol class="jobs">
-      {jobs.map((j) => (
-        <li>
-          <p class="when">{j.when}</p>
-          <div class="detail">
-            <h3>{j.role}</h3>
-            <p class="company">{j.company}</p>
-            <ul>{j.points.map((p) => <li>{p}</li>)}</ul>
+      <div class="figure">
+        <div class="face" data-face data-style="photo">
+          <div class="photo">
+            <Image src={avatar} alt="Bao, wearing glasses and a checked shirt" widths={[640, 960, 1440, 2160]} sizes="(max-width: 700px) 175vw, (max-width: 1200px) 72vw, 58vw" loading="eager" />
           </div>
-        </li>
-      ))}
-    </ol>
-  </section>
+          <canvas data-portrait role="img" aria-label="The same portrait, drawn from the names of the tools Bao works with" aria-hidden="true"></canvas>
+        </div>
+        <p class="clock"><span class="time" data-time>UTC+7</span><span><span data-day>My time</span> in Da&nbsp;Nang<br /><span data-gap>Vietnam</span></span></p>
+      </div>
 
-  <section class="skills section">
-    <div class="wrap">
-      <h2>What I work with</h2>
-      <dl>{skills.map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      <a class="btn" href="/contact">Tell me about your project</a>
-    </div>
-  </section>
+      <Cell n={2}>
+        <Fragment slot="code">bao.<span class="f">portrait</span>(style=<span class="s" data-arg>"photo"</span>)</Fragment>
+        <div class="chips" role="group" aria-label="Portrait style">
+          <button type="button" aria-pressed="true" data-style-button="photo">Photo</button>
+          <button type="button" aria-pressed="false" data-style-button="code">Code</button>
+        </div>
+      </Cell>
+    </Fragment>
+
+    <Cell n={3}>
+      <Fragment slot="code">bao.<span class="f">best_at</span>()</Fragment>
+      <h2 class="sr-only">What I'm best at</h2>
+      <ul class="best">
+        {strengths.map((s) => <li><h3>{s.name}</h3><p>{s.body}</p><p class="with">{s.tools}</p></li>)}
+      </ul>
+    </Cell>
+
+    <Cell n={4}>
+      <Fragment slot="code">bao.career.<span class="f">plot</span>()</Fragment>
+      <h2 class="sr-only">Where I've worked</h2>
+      <div class="career" style={`--years:${years.length}`}>
+        <div class="row" aria-hidden="true">
+          <div class="axis">{years.map((y, i) => <span style={`left:${percent(i * 12)}`}>{y}</span>)}</div>
+        </div>
+        {jobs.map((j, i) => (
+          <details open={i === 0}>
+            <summary class="row">
+              <span class="who"><strong>{j.role}</strong><span>{j.company}</span></span>
+              <span class="track"><i style={bar(j.from, j.to)}></i></span>
+              <span class="when">{j.when}</span>
+            </summary>
+            <ul>{j.points.map((p) => <li>{p.split('**').map((part, k) => (k % 2 ? <strong>{part}</strong> : part))}</li>)}</ul>
+          </details>
+        ))}
+      </div>
+    </Cell>
+
+    <Cell n={5}>
+      <Fragment slot="code">bao.stack</Fragment>
+      <h2 class="sr-only">What I work with</h2>
+      <dl>{stack.map(([k, v]) => <div><dt>"{k}"</dt><dd>{v}</dd></div>)}</dl>
+    </Cell>
+
+    <Cell n={6}>
+      <Fragment slot="code">bao.certificates</Fragment>
+      <h2 class="sr-only">Certificates and education</h2>
+      <ul class="certs">{certificates.map(([name, from]) => <li><h3>{name}</h3><p>{from}</p></li>)}</ul>
+    </Cell>
+
+    <Cell>
+      <Fragment slot="code">bao.<span class="f">contact</span>(<span class="s">"your project"</span>)</Fragment>
+      <h2 class="ask">Want to work together?</h2>
+      <p class="cta">
+        <a class="btn" href="/contact">Tell me about your project</a>
+        {site.upwork && <a class="btn btn-line" href={site.upwork} target="_blank" rel="noopener noreferrer">Hire me on Upwork</a>}
+      </p>
+    </Cell>
+  </Notebook>
 </BaseLayout>
 
+<script>
+  import { execute } from '../scripts/execute';
+  import { createPortrait } from '../scripts/portrait';
+
+  const face = document.querySelector<HTMLElement>('[data-face]')!;
+  const photo = face.querySelector('.photo')!, canvas = face.querySelector('canvas')!;
+  const arg = document.querySelector('[data-arg]')!;
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-style-button]');
+  createPortrait(canvas); // drawn while hidden, so the wipe reveals a finished portrait
+
+  // Da Nang's clock, and how far it is from the visitor's.
+  const zone = { timeZone: 'Asia/Ho_Chi_Minh' };
+  const put = (name: string, text: string) => { document.querySelector(`[data-${name}]`)!.textContent = text; };
+  function tick() {
+    const now = new Date();
+    const gap = 7 + now.getTimezoneOffset() / 60;
+    const hours = `${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'hour' : 'hours'}`;
+    put('time', now.toLocaleTimeString('en-GB', { ...zone, hour: '2-digit', minute: '2-digit' }));
+    put('day', now.toLocaleDateString('en-US', { ...zone, weekday: 'long' }));
+    put('gap', gap === 0 ? 'Same time as you' : `${hours} ${gap > 0 ? 'ahead of' : 'behind'} you`);
+    setTimeout(tick, 60_000 - (now.getTime() % 60_000));
+  }
+  tick();
+
+  buttons.forEach((button) =>
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-pressed') === 'true') return;
+      const style = button.dataset.styleButton!;
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+      arg.textContent = `"${style}"`;
+      face.dataset.style = style;
+      photo.setAttribute('aria-hidden', String(style === 'code'));
+      canvas.setAttribute('aria-hidden', String(style === 'photo'));
+      execute(button);
+    }),
+  );
+</script>
+
 <style>
-  .intro { background: var(--paper); }
-  .intro .wrap { display: grid; gap: 2.5rem clamp(2rem, 5vw, 5rem); }
-  .text { padding-block: clamp(2.5rem, 6vw, 5rem) 0; }
-  .text p { margin-top: 1.25rem; max-width: 54ch; }
-  .text .lead { color: var(--ink); }
-  .intro img { width: 100%; height: auto; align-self: end; }
-  @media (max-width: 799px) { .intro img { width: 100vw; max-width: none; margin-inline: calc(var(--gutter) * -1); } }
-  @media (min-width: 800px) { .intro .wrap { grid-template-columns: 1fr 1fr; } .text { padding-bottom: clamp(2.5rem, 6vw, 5rem); } }
+  .bio { margin-top: 1rem; max-width: 54ch; }
 
-  .jobs { margin-top: clamp(2rem, 5vw, 4rem); display: grid; gap: clamp(2.5rem, 5vw, 4rem); }
-  .jobs > li { display: grid; gap: 1.25rem clamp(1.5rem, 4vw, 4rem); align-items: start; }
-  @media (min-width: 800px) { .jobs > li { grid-template-columns: 4fr 8fr; } }
-  .when { font: 400 0.875rem/1.6 var(--mono); color: var(--ink-soft); padding-top: 0.4rem; }
-  .company { color: var(--ink-soft); margin-top: 0.3rem; }
-  .detail ul { margin-top: 1rem; display: grid; gap: 0.6rem; }
-  .detail ul li { padding-left: 1.2rem; position: relative; max-width: 66ch; }
-  .detail ul li::before { content: ''; position: absolute; left: 0; top: 0.65em; width: 0.45rem; height: 0.3rem; background: var(--ink); }
+  /* The photo is cropped to the same area as the code portrait (scripts/portrait.mjs):
+     1560 x 1640 at 560, 320 in a 2736 x 2499 original. */
+  .face { position: relative; aspect-ratio: 1560 / 1640; border-radius: 6px; overflow: hidden; }
+  .clock {
+    flex: 1; display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 0.4rem 1.1rem; max-width: none;
+    padding: 0.9rem 1rem; border-radius: 6px; background: var(--ground); line-height: 1.35; white-space: nowrap;
+  }
+  .time { font: 500 clamp(1.75rem, 3cqw, 2.5rem)/1 var(--mono); font-stretch: 75%; letter-spacing: -0.04em; color: var(--green); }
+  .photo { position: absolute; inset: 0; overflow: hidden; }
+  .photo img { position: absolute; width: calc(2736 / 1560 * 100%); max-width: none; height: auto; left: calc(-560 / 1560 * 100%); top: calc(-320 / 1640 * 100%); }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+  .photo, canvas { clip-path: inset(0); transition: clip-path 700ms var(--ease-in-out); }
+  [data-style='photo'] canvas { clip-path: inset(0 0 100% 0); }
+  [data-style='code'] .photo { clip-path: inset(100% 0 0 0); }
 
-  .skills { background: var(--ground); }
-  .skills dl { margin-block: 2rem 2.5rem; }
-  .skills dl > div { display: grid; gap: 0.1rem 2rem; padding-block: 0.8rem; }
-  dt { font-weight: 720; }
-  dd { margin: 0; }
-  @media (min-width: 640px) { .skills dl > div { grid-template-columns: 11rem 1fr; } }
+  .best { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem clamp(1.5rem, 4cqw, 3.5rem); padding-top: 0.6rem; }
+  .best h3 { font-size: clamp(1.5rem, 3cqw, 2.6rem); line-height: 1.08; letter-spacing: -0.035em; }
+  .best p { margin-top: 0.9rem; max-width: 52ch; }
+  .best .with { margin-top: 0.6rem; color: var(--rust); font-weight: 600; }
+
+  .career { --a: clamp(10.6rem, 24cqw, 18.75rem); --b: clamp(11.6rem, 16cqw, 13rem); }
+  .row { display: grid; grid-template-columns: var(--a) 1fr var(--b); column-gap: 1.25rem; align-items: center; }
+  .axis { grid-column: 2; position: relative; height: 1.6rem; font: 400 0.6875rem/1.6rem var(--mono); font-stretch: 75%; color: var(--ink-soft); }
+  .axis span { position: absolute; }
+  details { border-top: 1px solid #cfdbd3; }
+  details:last-of-type { border-bottom: 1px solid #cfdbd3; }
+  summary { padding-block: 0.8rem; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  .who strong { display: block; font-weight: 640; font-size: clamp(1.0625rem, 1.7cqw, 1.3rem); letter-spacing: -0.015em; line-height: 1.25; }
+  .who span, .when { color: var(--ink-soft); }
+  .when { text-align: right; font-size: 0.9375rem; white-space: nowrap; }
+  .when::after { content: '+' / ''; display: inline-block; width: 1.1em; margin-left: 0.5em; color: var(--green); font: 600 1.15em/1 var(--mono); }
+  details[open] .when::after { content: '\2212' / ''; }
+  .track { position: relative; height: 2.1rem; background: repeating-linear-gradient(90deg, #dce6df 0 1px, transparent 1px calc(100% / var(--years))); }
+  .track i { position: absolute; inset-block: 0; border-radius: 3px; background: #b9cabf; transition: background-color 160ms ease; }
+  details[open] .track i { background: var(--green); }
+  @media (hover: hover) and (pointer: fine) { details:not([open]) summary:hover .track i { background: #8fb09c; } }
+  details ul { display: grid; gap: 0.55rem; padding: 0.1rem 0 1.5rem calc(var(--a) + 1.25rem); max-width: calc(var(--a) + 66ch); }
+  details li { position: relative; padding-left: 1.1rem; }
+  details li strong { color: var(--rust); font-weight: 600; }
+  details li::before { content: ''; position: absolute; left: 0; top: 0.72em; width: 7px; height: 2px; background: var(--green); }
+
+  dl { font-size: clamp(1.0625rem, 1.6cqw, 1.25rem); }
+  dl > div { display: grid; grid-template-columns: clamp(6.9rem, 17cqw, 13.4rem) 1fr; gap: 0.25rem 1.25rem; padding-block: 0.7rem; align-items: baseline; }
+  dt { font: 400 0.84em/1.5 var(--mono); font-stretch: 87.5%; color: var(--rust); }
+
+  .certs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.1rem 2rem; padding-top: 0.4rem; }
+  .certs h3 { font-size: clamp(1.125rem, 2cqw, 1.45rem); line-height: 1.25; letter-spacing: -0.015em; }
+  .certs p { color: var(--ink-soft); }
+  .ask { font-size: clamp(1.7rem, 4cqw, 3.4rem); padding-top: 0.4rem; }
+
+  @container (min-width: 641px) and (max-width: 800px) {
+    .clock { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; justify-content: center; }
+    .time { font-size: clamp(3rem, 7cqw, 4.25rem); }
+  }
+  @container (max-width: 900px) { .axis span:nth-child(even) { display: none; } }
+  @container (max-width: 640px) {
+    .row { grid-template-columns: minmax(0, 1fr); }
+    .axis { grid-column: 1; }
+    summary.row { grid-template-columns: 1fr auto; gap: 0.5rem 0.75rem; }
+    .track { grid-column: 1 / -1; grid-row: 2; height: 1.4rem; }
+    .when { font-size: 0.875rem; }
+    details ul { padding-left: 0; }
+    .best, .certs, dl > div { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { .photo, canvas { transition: none; } }
 </style>

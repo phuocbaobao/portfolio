@@ -1,0 +1,52 @@
+/* Shared layout for notebook pages, used by Notebook.astro. */
+.notebook { max-width: 90rem; margin-inline: auto; container-type: inline-size; }
+.notebook .inner { --gutter-n: 4.6rem; padding: 0 var(--gutter) var(--section); }
+@container (max-width: 900px) { .notebook .inner { --gutter-n: 3.25rem; } }
+
+/* Two cells on the left. The figure starts level with the first and follows the scroll,
+   sized so that all of it fits in the window. */
+.notebook .top { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: clamp(0.5rem, 2cqw, 2rem); }
+.top > .cell { align-content: start; margin-top: 0.75rem; }
+.top > .cell ~ .cell { margin-top: clamp(1.6rem, 3cqw, 2.5rem); }
+.top > .figure {
+  grid-column: 2; grid-row: 1 / 3; align-self: start; justify-self: center; position: sticky; top: 1rem; margin-top: 0.75rem;
+  width: min(100%, max(18rem, (100svh - 7.5rem) * 1560 / 1640)); aspect-ratio: 1560 / 1640;
+}
+
+.notebook .framed { grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); column-gap: clamp(1.25rem, 3cqw, 2.75rem); }
+.framed > .cell ~ .cell { margin-top: 1.25rem; }
+.framed > .figure { display: contents; }
+.framed > .figure > * { grid-column: 2; }
+.framed > .figure > :first-child { grid-row: 1; align-self: start; margin-top: 0.75rem; }
+.framed > .figure > :last-child { grid-row: 2; margin-top: 1.25rem; }
+@container (max-width: 1100px) { .notebook .framed { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
+/* Too narrow for that: both parts go beside cell 1, and cell 2 goes below. */
+@container (max-width: 800px) {
+  .framed > .figure { display: flex; flex-direction: column; gap: 0.75rem; position: static; align-self: stretch; grid-row: 1; width: 100%; aspect-ratio: auto; }
+  .framed > .figure > :first-child, .framed > .figure > :last-child { margin-top: 0; }
+  .framed > .figure > :first-child { align-self: stretch; }
+  .framed > .cell ~ .cell { grid-column: 1 / -1; }
+}
+
+.notebook h1 { font-size: clamp(2.4rem, 4.7cqw, 4.25rem); line-height: 1.02; padding-top: 0.5rem; }
+.notebook .lead { margin-top: 1rem; max-width: 36ch; }
+.notebook .cta { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.4rem; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.chips button {
+  border: 0; border-radius: 5px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--line);
+  padding: 0.56rem 0.8rem; font-size: 0.9375rem; font-weight: 550; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 160ms ease;
+}
+.chips button:active { transform: scale(0.97); }
+.chips [aria-pressed='true'] { background: var(--ink); color: #fff; box-shadow: none; }
+@media (hover: hover) and (pointer: fine) { .chips button:not([aria-pressed='true']):hover { background: var(--ground); } }
+
+@container (max-width: 640px) {
+  .notebook .top { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .framed > .cell ~ .cell { margin-top: 0.75rem; }
+  .top > .figure { position: static; grid-column: 1; grid-row: auto; margin-top: 0.9rem; width: 100%; }
+  .top > .cell ~ .cell { margin-top: 0; }
+  .top > .cell ~ .cell .n { padding-top: 0.75rem; }
+}
+@media (prefers-reduced-motion: reduce) { .chips button:active { transform: none; } }
