@@ -3,6 +3,7 @@ import { getCollection } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Cell from '../../components/Cell.astro';
 import GilChart from '../../components/GilChart.astro';
+import PandasBlocks from '../../components/PandasBlocks.astro';
 import Notebook from '../../components/Notebook.astro';
 import PostMeta from '../../components/PostMeta.astro';
 import { formatDate } from '../../lib/site';
@@ -11,7 +12,7 @@ const [latest, ...older] = (await getCollection('blog')).sort((a, b) => +b.data.
 const tags = [...new Set(older.flatMap((p) => p.data.tags))].sort();
 
 /** Drawings a post can ask for with `cover` in its frontmatter. */
-const covers = { gil: GilChart };
+const covers = { gil: GilChart, pandas: PandasBlocks };
 const Cover = latest?.data.cover && covers[latest.data.cover];
 ---
 

@@ -1,0 +1,448 @@
+---
+title: "Why pandas Is Fast, Explained with Wedding Cash"
+date: "2026-03-15"
+description: "On a million rows, apply takes almost 3 seconds and multiplying two columns takes about 1 millisecond. It comes down to whether the money is in stacks or still in envelopes."
+tags: ["Python", "pandas"]
+author: "Bao Huynh"
+readTime: "9 min read"
+cover: "pandas"
+---
+
+import PandasBlocks from '../../components/PandasBlocks.astro';
+import PandasMemory from '../../components/PandasMemory.astro';
+
+At a Vietnamese wedding, guests don't bring toasters. They bring cash, in envelopes. So when the party is over, the newlyweds sit on the bed with a big box of them. You open one, take out the money, see what it is and write it down. Then you open the next one. Around number 50, your wife is fast asleep.
+
+A lot of pandas code spends its time opening envelopes too. Say you have a million orders and need price times quantity. With `apply` it takes almost 3 seconds, and with `iterrows` more than 11. Multiply the two columns directly and it takes about 1 millisecond.
+
+![Buff Doge vs. Cheems meme. The muscular dog is df["price"] * df["qty"], 1.3 ms. The sad little dog is a loop over iterrows, 11.7 seconds.](../../assets/pandas-doge.jpg)
+
+How can the same multiplication be that much slower? The answer is in how pandas stores your data.
+
+In this post, think of every order as one wedding guest. The data is random, and I timed everything on my own machine (Apple M1) with pandas 3.0.1 and NumPy 2.4.3:
+
+```python
+import numpy as np, pandas as pd
+
+n = 1_000_000
+rng = np.random.default_rng(0)
+df = pd.DataFrame({
+    "customer": rng.choice(["An", "Chi", "Tom"], n),
+    "price": rng.random(n) * 100,
+    "qty": rng.integers(1, 10, n),
+    "ship": rng.random(n) * 5,
+})
+```
+
+## Envelopes or stacks?
+
+Once you have the wedding money, there are two ways to keep it.
+
+**Leave it in the envelopes.** Every time you want a total, you have to open them all. And until you open one, you don't know what's inside: Vietnamese dong, US dollars, or just a card wishing you a hundred years of happiness.
+
+**Take it all out and stack it.** That's a chore, but you only do it once. After that, counting it again is quick.
+
+pandas has the same two ways to keep data. A `float64` or `int64` column is money in a stack. An `object` column is money still in its envelopes. To see why the difference is so big, let's look at how each one sits in memory.
+
+### A stack in memory
+
+Picture memory as one very long row of boxes. Each box holds 1 byte and has a number, called its **address**. A `float64` needs 8 bytes, so it fills 8 boxes in a row. The number 12.5, for example, is stored as these 8 bytes:
+
+```python
+prices = pd.Series([12.5, 8.0, 21.0, 5.5]).to_numpy()
+
+prices[0].tobytes().hex(" ")
+```
+
+```text
+00 00 00 00 00 00 29 40
+```
+
+In a `float64` column, the numbers follow each other like bills in a stack. I printed the addresses of 4 of them, and each address is exactly 8 more than the one before:
+
+```python
+[prices[i:].__array_interface__["data"][0] for i in range(4)]
+```
+
+```text
+[30104996896, 30104996904, 30104996912, 30104996920]
+```
+
+Because the spacing is so regular, finding the number at position `i` takes no searching. You take the first address and add `i × 8`.
+
+### Envelopes in memory
+
+An `object` column is also one unbroken run, and each element is also 8 bytes. But those 8 bytes don't hold the price. They hold the **address** of a Python object that lives somewhere else. It's as if you weren't holding the envelopes at all, only a list of where you put them: one in the drawer, one under the pillow.
+
+These are the addresses of the 4 objects:
+
+```python
+envelopes = pd.Series([12.5, 8.0, 21.0, 5.5], dtype=object).to_numpy()
+
+[id(x) for x in envelopes]
+```
+
+```text
+[4333138544, 4333134256, 4333138480, 4333134160]
+```
+
+Python puts each object wherever there's room, sometimes close together and sometimes far apart, so you can't work out the addresses in advance like you can with `float64`. To get a number, you have to read its address, go there and open the envelope.
+
+Each object takes up 24 bytes, in three parts:
+
+- 8 bytes that count how many places are using this object. I wrote more about that in [my post on the GIL](/blog/pythons-gil-explained-at-a-vietnamese-beer-joint).
+- 8 bytes that say what type it is, which here is `float`.
+- 8 bytes for the price itself, finally.
+
+The drawing below shows both. The number in square brackets is the position in the column, and I've used short addresses to keep it readable.
+
+<PandasMemory />
+
+### How big is the difference?
+
+Adding up the `float64` column:
+
+```python
+stack = df["price"]
+%timeit stack.sum()
+```
+
+```text
+379 µs ± 513 ns per loop
+```
+
+Converting it to `object` and adding it up again:
+
+```python
+envelopes = df["price"].astype(object)
+%timeit envelopes.sum()
+```
+
+```text
+18.6 ms ± 274 µs per loop
+```
+
+That's about 50 times slower. The `object` column also needs 4 times the memory, 32 MB instead of 8 MB, because envelopes take up space too.
+
+Every wedding has an empty envelope or two. In a `float64` column, that spot is stored as `NaN`. It still takes its full 8 bytes, and `sum()` just skips it. Nobody asks who it was from.
+
+## How pandas sorts the stacks
+
+Before you use a counting machine, you separate the dong from the dollars. pandas sorts its data the same way. Every column has a data type, called its **dtype**, and columns with the same dtype are usually kept together in one array, called a **block**.
+
+<PandasBlocks />
+
+In the table, `price` and `ship` aren't next to each other. But both are `float64`, so pandas keeps them in one block. You can see the blocks of any DataFrame like this:
+
+```python
+df._mgr.blocks
+```
+
+```text
+(ExtensionBlock: slice(0, 1, 1), 1 x 1000000, dtype: str,
+ NumpyBlock: slice(1, 5, 2), 2 x 1000000, dtype: float64,
+ NumpyBlock: slice(2, 3, 1), 1 x 1000000, dtype: int64)
+```
+
+The line with `2 x 1000000, dtype: float64` is the block that holds `price` and `ship`. This is only for looking around, though. `_mgr` is internal to pandas and can change at any time, so don't write code that depends on it.
+
+> **Since pandas 3.0, released on January 21, 2026,** text columns have [their own `str` type](https://pandas.pydata.org/docs/whatsnew/v3.0.0.html) by default, stored with PyArrow if you have it installed. Before that they were `object` columns, with every string in its own envelope.
+
+## Into the counting machine
+
+With the money in stacks, all that's left is to feed it to the counting machine. In pandas, the machine is any calculation you write directly on columns:
+
+```python
+%timeit df["price"] * df["qty"]
+```
+
+```text
+1.34 ms ± 31.9 µs per loop
+```
+
+You don't see a loop in that code, but there is one, and it goes through all million rows. It's in the part of NumPy that's written in C. This style is called **vectorization**, and there are three reasons it's fast.
+
+### 1. Set the machine once, count the whole stack
+
+A stack is all one kind of money, so you set the machine once at the start. With envelopes, you have to check what kind of money it is every time you open one.
+
+I went through the source code to find where that setup happens. The multiplication above goes through three steps.
+
+**Step 1: pandas hands the work to NumPy.** pandas doesn't do the multiplication. It takes the NumPy array out of each column and passes it on, like carrying two whole stacks over to the machine. This is [`_arith_method` in pandas](https://github.com/pandas-dev/pandas/blob/v3.0.1/pandas/core/base.py), shortened:
+
+```python
+def _arith_method(self, other, op):
+    lvalues = self._values
+    rvalues = extract_array(other, extract_numpy=True, ...)
+    result = ops.arithmetic_op(lvalues, rvalues, op)
+    return self._construct_result(result, name=res_name, other=other)
+```
+
+Here `op` is multiplication, and `lvalues` and `rvalues` are the `price` and `qty` arrays. After a few checks, pandas calls NumPy's `np.multiply` on them.
+
+**Step 2: NumPy picks a C function by dtype.** This is where the machine gets set. `np.multiply` comes with many C functions, one for each data type:
+
+```python
+np.multiply.types
+```
+
+```text
+['??->?', 'bb->b', ..., 'll->l', ..., 'ff->f', 'dd->d', ..., 'OO->O']
+```
+
+Each letter is a type: `d` is `float64`, `l` is `int64` and `O` is `object`. So `dd->d` is the function that takes two `float64` numbers and returns a `float64`.
+
+`price` is `float64` and `qty` is `int64`, so NumPy converts `qty` to `float64` and uses `dd->d`. It makes that choice once, for all million rows.
+
+**Step 3: the C function runs through the whole stack.** This is the simplest form of that function [in the NumPy source code](https://github.com/numpy/numpy/blob/v2.4.3/numpy/_core/src/umath/loops_arithm_fp.dispatch.c.src). I filled in the type names to make it easier to read:
+
+```c
+for (; len > 0; --len, src0 += ssrc0, src1 += ssrc1, dst += sdst) {
+    const double a = *((double *)src0);
+    const double b = *((double *)src1);
+    *((double *)dst) = a * b;
+}
+```
+
+`src0` and `src1` are the addresses of the numbers being read from the two columns, and `dst` is where the result goes. Each pass reads two numbers, multiplies them, writes the result, and adds 8 to each address to reach the next number. The type `double` is written into the code, so there's nothing to check on each row.
+
+If the columns are `object`, NumPy uses [the `OO->O` function](https://github.com/numpy/numpy/blob/v2.4.3/numpy/_core/src/umath/loops.c.src) instead. This one is also written in C:
+
+```c
+BINARY_LOOP {
+    PyObject *in1 = *(PyObject **)ip1;
+    PyObject *in2 = *(PyObject **)ip2;
+    PyObject **out = (PyObject **)op1;
+    PyObject *ret = f(in1 ? in1 : Py_None, in2 ? in2 : Py_None);
+    ...
+    *out = ret;
+}
+```
+
+`f` here is `PyNumber_Multiply`, Python's own multiply function. For every row, it has to follow two addresses to find two objects, check the type of each, work out how to multiply them, and create a new object for the result. In wedding terms, every row means opening two envelopes and sealing the answer in a third.
+
+I timed both functions on the same numbers. First, `dd->d`:
+
+```python
+price = df["price"].to_numpy()
+qty = df["qty"].to_numpy().astype(float)
+%timeit price * qty
+```
+
+```text
+881 µs ± 9.39 µs per loop
+```
+
+And `OO->O`:
+
+```python
+price_obj, qty_obj = price.astype(object), qty.astype(object)
+%timeit price_obj * qty_obj
+```
+
+```text
+19.3 ms ± 985 µs per loop
+```
+
+Both are written in C. But one only multiplies, while the other has envelopes to open, and that makes it about 20 times slower.
+
+### 2. Pick up a handful, not a single bill
+
+Getting data from RAM is slow for a CPU. So it never fetches just one number. It fetches 64 bytes at a time, which is 8 `float64` numbers sitting side by side. It's how you'd count cash: you pick up a handful of bills, you don't reach over for each one.
+
+Those 64 bytes are called a **cache line**. That's the size on most machines, though on mine it's 128 bytes.
+
+This only helps when the numbers are next to each other. To test it, I added up a million numbers in two ways. First, with the numbers side by side:
+
+```python
+near = df["price"].to_numpy().copy()
+%timeit near.sum()
+```
+
+```text
+206 µs ± 8.39 µs per loop
+```
+
+Then the same numbers, spaced 256 bytes apart:
+
+```python
+box = np.zeros(n * 32)
+box[::32] = near
+far = box[::32]
+%timeit far.sum()
+```
+
+```text
+3.03 ms ± 75.4 µs per loop
+```
+
+It's about 15 times slower, even though the numbers and the `sum` function are exactly the same. The CPU still fetches a full cache line every time, but only one number in it is useful. It's like picking up a handful of paper with a single bill in it.
+
+### 3. Run several machines at once
+
+CPUs have instructions that work on several numbers at the same time, called [**SIMD**](https://numpy.org/doc/stable/reference/simd/index.html). Imagine a row of counting machines that all start when you press one button.
+
+The loop in step 3 above is the simple version, which multiplies one pair at a time. When the numbers are side by side, NumPy uses this SIMD version:
+
+```c
+for (; len >= lstep;
+       len -= lstep, src0 += wstep, src1 += wstep, dst += wstep) {
+    npyv_f64 a0 = npyv_load_f64((const double *)src0);
+    npyv_f64 a1 = npyv_load_f64((const double *)(src0 + vstep));
+    npyv_f64 b0 = npyv_load_f64((const double *)src1);
+    npyv_f64 b1 = npyv_load_f64((const double *)(src1 + vstep));
+    npyv_f64 r0 = npyv_mul_f64(a0, b0);
+    npyv_f64 r1 = npyv_mul_f64(a1, b1);
+    npyv_store_f64((double *)dst, r0);
+    npyv_store_f64((double *)(dst + vstep), r1);
+}
+```
+
+Each `npyv_f64` variable holds several numbers. On my machine it's 2. Every pass has two multiply instructions, so it finishes 4 rows at once. Some CPUs fit 4 or 8 numbers in one variable, which makes it faster still.
+
+SIMD needs numbers of the same type, sitting side by side. You can't feed envelopes to a counting machine.
+
+## So why is `apply` so slow?
+
+Here's the same multiplication with `apply`:
+
+```python
+%timeit df.apply(lambda row: row["price"] * row["qty"], axis=1)
+```
+
+```text
+2.7 s ± 63.5 ms per loop
+```
+
+The code looks tidy, but `axis=1` means pandas calls your function on every row, one guest at a time. Take the first guest from the drawing above. The name is An, the `price` is 12.5 and the `qty` is 2:
+
+1. pandas goes to each stack and takes out An's part: `customer`, `price`, `qty` and `ship`.
+2. It puts all four into one big envelope. That envelope is `row`.
+3. It gives `row` to your function, which opens the envelope and looks for `price` and `qty`.
+4. Your function multiplies `12.5 * 2` and gets 25.
+5. The whole thing starts over with the next guest, until all million are done.
+
+The money was already in neat stacks, and now it's going back into envelopes so it can be taken out and counted. If your wife woke up and saw this, she'd take over the counting.
+
+`row` is a Series that holds one row of data. It contains both a name and numbers, so it has to be `object`. That puts the numbers back in envelopes, and the multiplication goes back to the slow kind, one pair of Python objects at a time.
+
+`iterrows` does much the same, but it also creates a new Series for every row, so it's even slower:
+
+```python
+%timeit [row["price"] * row["qty"] for _, row in df.iterrows()]
+```
+
+```text
+11.7 s ± 34.4 ms per loop
+```
+
+![Panik Kalm Panik meme. Panik: a for loop over 1 million rows. Kalm: just switch to apply(). Panik: apply() is also a loop.](../../assets/pandas-panik.jpg)
+
+Here are all the options on the same million rows. I'll get to `zip` in the next section.
+
+| Code | Time |
+| --- | --- |
+| `df["price"] * df["qty"]` | 1.3 ms |
+| `[p * q for p, q in zip(df["price"], df["qty"])]` | 111 ms |
+| `df.apply(..., axis=1)` | 2.7 seconds |
+| `df.iterrows()` | 11.7 seconds |
+
+You'll get different numbers on your machine, but the fast ones will still be fast and the slow ones will still be slow.
+
+## How to write fast pandas code
+
+**Work on whole columns.** Arithmetic, comparisons, `sum` and `mean` all work on a full column. If you need a condition, use `np.where`. For example, 10% off when someone buys 5 or more:
+
+```python
+df["price"] = np.where(df["qty"] >= 5, df["price"] * 0.9, df["price"])
+```
+
+**Check `df.dtypes`.** If a single cell in your CSV file says "ask Tom" instead of a price, the whole price column becomes text. This turns it back into numbers, with `NaN` for anything that can't be converted:
+
+```python
+df["price"] = pd.to_numeric(df["price"], errors="coerce")
+```
+
+**Convert `object` columns before you calculate.** Say your price column is `object` and you need to multiply it by a `float64` column. It works as it is, but every envelope has to be opened:
+
+```python
+rate = pd.Series(rng.random(n))
+%timeit envelopes * rate
+```
+
+```text
+29.7 ms ± 242 µs per loop
+```
+
+Convert it to `float64` first and it's faster, even counting the time to convert:
+
+```python
+%timeit envelopes.astype(float) * rate
+```
+
+```text
+11.5 ms ± 54.4 µs per loop
+```
+
+Most of that time goes into taking the money out of the envelopes. If the column was already converted, the multiplication takes less than 1 millisecond:
+
+```python
+clean = envelopes.astype(float)
+%timeit clean * rate
+```
+
+```text
+940 µs ± 6.73 µs per loop
+```
+
+So convert once, right after you load the data. Be careful with columns of `Decimal`, such as money from a database, because converting them to `float` can introduce small rounding errors. For those, use PyArrow's decimal type, which stays exact and has no envelopes to open:
+
+```python
+from decimal import Decimal
+import pyarrow as pa
+
+amount = pd.Series([Decimal("12.50"), Decimal("8.00")])
+amount.astype(pd.ArrowDtype(pa.decimal128(12, 2))) * 2
+```
+
+```text
+0    25.00
+1    16.00
+dtype: decimal128(32, 2)[pyarrow]
+```
+
+**Don't add columns one by one in a loop.** Each new column becomes its own block, like guests who arrive late and each leave another little stack on the table. Past 100 blocks, pandas gives you a warning: "DataFrame is highly fragmented". Collect the new columns first, then add them all with one `pd.concat(axis=1)`.
+
+**If you can't write it with columns, use `zip`.** Some logic is messy, with `if` inside `if`, and hard to turn into column operations. In that case, take only the columns you need and run a list comprehension:
+
+```python
+%timeit [p * q for p, q in zip(df["price"], df["qty"])]
+```
+
+```text
+111 ms ± 266 µs per loop
+```
+
+It's still a Python loop, but it doesn't pack every row into a big envelope, so it's about 24 times faster than `apply`.
+
+And if your table has a few thousand rows and you'll only run this once, just use `apply`:
+
+```python
+small = df.head(2000)
+%timeit small.apply(lambda row: row["price"] * row["qty"], axis=1)
+```
+
+```text
+5.25 ms ± 36.9 µs per loop
+```
+
+That's under 6 milliseconds. Nobody will notice.
+
+Once the money is in stacks, don't put it back in the envelopes. Count it and go to bed. Your wife has been asleep since number 50.
+
+## References
+
+- https://pandas.pydata.org/docs/user_guide/basics.html#iteration
+- https://pandas.pydata.org/docs/user_guide/enhancingperf.html
+- https://numpy.org/doc/stable/user/whatisnumpy.html
+- https://github.com/pandas-dev/pandas/blob/v3.0.1/pandas/core/internals/managers.py

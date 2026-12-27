@@ -1,0 +1,447 @@
+---
+title: "Vì sao pandas nhanh? Chuyện đếm tiền mừng cưới"
+date: "2026-03-15"
+description: "Một triệu dòng, dùng apply mất gần 3 giây, nhân thẳng hai cột chỉ khoảng 1 mili giây. Khác nhau ở chỗ tiền đã xếp thành cọc hay còn nằm trong phong bì."
+tags: ["Python", "pandas"]
+author: "Bao Huynh"
+readTime: "9 phút"
+---
+
+import PandasBlocks from '../../components/PandasBlocks.astro';
+import PandasMemory from '../../components/PandasMemory.astro';
+
+Tiệc cưới tan, hai vợ chồng ngồi trên giường, trước mặt là một thùng phong bì. Mở một cái, rút tiền, coi tiền gì, cộng vô sổ. Mở cái tiếp theo. Tới cái thứ 50 thì vợ ngủ mất tiêu.
+
+Code pandas nhiều khi cũng ngồi mở phong bì như vậy. Ví dụ có một triệu đơn hàng, cần lấy giá nhân số lượng. Dùng `apply` mất gần 3 giây, dùng `iterrows` mất hơn 11 giây. Còn nhân thẳng hai cột với nhau thì chỉ khoảng 1 mili giây.
+
+![Meme Buff Doge và Cheems: df["price"] * df["qty"] cơ bắp cuồn cuộn, 1,3 ms. Vòng lặp iterrows ngồi buồn, 11,7 giây.](../../assets/pandas-doge.jpg)
+
+Cùng một phép nhân mà sao chênh nhau dữ vậy? Câu trả lời nằm ở cách pandas cất dữ liệu.
+
+Trong bài này, bạn cứ coi mỗi đơn hàng là một khách đi đám cưới. Dữ liệu mình tạo ngẫu nhiên, còn thời gian thì đo trên máy của mình (Apple M1), với pandas 3.0.1 và NumPy 2.4.3:
+
+```python
+import numpy as np, pandas as pd
+
+n = 1_000_000
+rng = np.random.default_rng(0)
+df = pd.DataFrame({
+    "customer": rng.choice(["An", "Chi", "Tom"], n),
+    "price": rng.random(n) * 100,
+    "qty": rng.integers(1, 10, n),
+    "ship": rng.random(n) * 5,
+})
+```
+
+## Phong bì hay cọc tiền?
+
+Nhận tiền mừng xong, bạn có hai cách để giữ.
+
+**Để nguyên trong phong bì.** Mỗi lần muốn biết tổng là phải mở từng cái. Mà chưa mở thì chưa biết bên trong có gì: tiền Việt, tiền đô, hay chỉ có tờ giấy ghi "chúc hai bạn trăm năm hạnh phúc".
+
+**Rút hết ra, xếp thành cọc.** Cực một lần, nhưng sau đó muốn đếm lại lúc nào cũng nhanh.
+
+Pandas cũng có hai cách giữ dữ liệu như vậy. Cột `float64`, `int64` là tiền đã xếp cọc. Cột `object` là tiền còn trong phong bì. Để hiểu vì sao hai cách này chênh nhau nhiều, mình xem thử chúng nằm trong bộ nhớ ra sao.
+
+### Cọc tiền trong bộ nhớ
+
+Bạn có thể hình dung bộ nhớ là một dãy ô rất dài. Mỗi ô chứa 1 byte và được đánh số, số đó gọi là **địa chỉ**. Một số `float64` cần 8 byte nên chiếm 8 ô liền nhau. Ví dụ, số 12.5 được lưu thành 8 byte này:
+
+```python
+prices = pd.Series([12.5, 8.0, 21.0, 5.5]).to_numpy()
+
+prices[0].tobytes().hex(" ")
+```
+
+```text
+00 00 00 00 00 00 29 40
+```
+
+Trong cột `float64`, các số nằm nối đuôi nhau như tiền trong một cọc. Mình in thử địa chỉ của 4 số, địa chỉ sau luôn hơn địa chỉ trước đúng 8:
+
+```python
+[prices[i:].__array_interface__["data"][0] for i in range(4)]
+```
+
+```text
+[30104996896, 30104996904, 30104996912, 30104996920]
+```
+
+Nhờ nằm đều như vậy, muốn lấy số ở vị trí `i` thì chỉ cần lấy địa chỉ đầu tiên cộng thêm `i × 8`, không phải đi tìm.
+
+### Phong bì trong bộ nhớ
+
+Cột `object` cũng là một dãy liền nhau, mỗi phần tử cũng 8 byte. Nhưng 8 byte đó không chứa giá tiền, mà chứa **địa chỉ** của một object Python nằm ở chỗ khác. Giống như bạn không cầm phong bì trong tay, chỉ cầm tờ giấy ghi chỗ cất từng cái: cái trong ngăn kéo, cái dưới gối.
+
+Đây là địa chỉ của 4 object đó:
+
+```python
+envelopes = pd.Series([12.5, 8.0, 21.0, 5.5], dtype=object).to_numpy()
+
+[id(x) for x in envelopes]
+```
+
+```text
+[4333138544, 4333134256, 4333138480, 4333134160]
+```
+
+Python đặt mỗi object vào chỗ nào còn trống, có khi sát nhau, có khi cách xa, nên không tính trước được địa chỉ như cột `float64`. Muốn lấy số nào thì phải đọc địa chỉ của nó, rồi tới đó mở ra.
+
+Bên trong, mỗi object chiếm 24 byte, chia làm ba phần:
+
+- 8 byte đếm xem có bao nhiêu chỗ đang dùng object này. Phần này mình có kể kỹ hơn trong [bài về GIL](/blog/pythons-gil-explained-at-a-vietnamese-beer-joint/vi).
+- 8 byte cho biết kiểu dữ liệu, ở đây là `float`.
+- 8 byte cuối cùng mới là giá tiền.
+
+Hình dưới đây vẽ lại cả hai cách. Số trong ngoặc vuông là vị trí trong cột. Địa chỉ thì mình dùng số ngắn cho dễ nhìn.
+
+<PandasMemory lang="vi" />
+
+### Chênh nhau bao nhiêu?
+
+Cộng cả cột `float64`:
+
+```python
+stack = df["price"]
+%timeit stack.sum()
+```
+
+```text
+379 µs ± 513 ns per loop
+```
+
+Đổi cột đó sang `object` rồi cộng lại:
+
+```python
+envelopes = df["price"].astype(object)
+%timeit envelopes.sum()
+```
+
+```text
+18.6 ms ± 274 µs per loop
+```
+
+Chậm hơn khoảng 50 lần. Cột `object` cũng tốn bộ nhớ gấp 4 lần, 32 MB so với 8 MB, vì phong bì cũng chiếm chỗ.
+
+Đám cưới nào cũng có một hai phong bì rỗng. Trong cột `float64`, chỗ đó được ghi là `NaN`. Nó vẫn chiếm đủ 8 byte, còn `sum()` gặp thì bỏ qua. Không ai hỏi là của ai.
+
+## Pandas chia cọc thế nào?
+
+Muốn đếm bằng máy thì phải tách tiền Việt với tiền đô ra, không ai bỏ lẫn vào nhau. Pandas cũng chia như vậy. Mỗi cột có một kiểu dữ liệu, gọi là **dtype**. Những cột cùng dtype thường được gom vào chung một mảng, gọi là **block**.
+
+<PandasBlocks lang="vi" />
+
+Trong bảng, `price` và `ship` không nằm cạnh nhau. Nhưng cả hai đều là `float64` nên pandas cất chung một block. Bạn có thể xem các block của một DataFrame bằng lệnh này:
+
+```python
+df._mgr.blocks
+```
+
+```text
+(ExtensionBlock: slice(0, 1, 1), 1 x 1000000, dtype: str,
+ NumpyBlock: slice(1, 5, 2), 2 x 1000000, dtype: float64,
+ NumpyBlock: slice(2, 3, 1), 1 x 1000000, dtype: int64)
+```
+
+Dòng có `2 x 1000000, dtype: float64` chính là block chứa `price` và `ship`. Lệnh này chỉ nên dùng để xem cho biết. `_mgr` là phần nội bộ của pandas, có thể thay đổi bất cứ lúc nào, nên đừng viết code dựa vào nó.
+
+> **Từ pandas 3.0, ra mắt ngày 21/1/2026,** cột chữ mặc định có [kiểu riêng là `str`](https://pandas.pydata.org/docs/whatsnew/v3.0.0.html), và dùng PyArrow để lưu nếu máy có cài. Trước đó cột chữ là `object`, tức là mỗi string nằm trong một phong bì.
+
+## Cho tiền vào máy đếm
+
+Tiền đã xếp cọc thì chỉ việc cho vào máy đếm. Với pandas, cái máy đó là những phép tính viết thẳng trên cột:
+
+```python
+%timeit df["price"] * df["qty"]
+```
+
+```text
+1.34 ms ± 31.9 µs per loop
+```
+
+Trong code không có vòng lặp nào, nhưng thật ra vẫn có một vòng lặp chạy qua cả triệu dòng. Nó nằm trong phần viết bằng C của NumPy nên bạn không thấy. Cách viết này gọi là **vectorize**, và nó nhanh vì ba lý do.
+
+### 1. Chỉnh máy một lần, đếm cả cọc
+
+Cả cọc là cùng một loại tiền, nên chỉ cần chỉnh máy một lần lúc đầu. Còn tiền trong phong bì thì mở cái nào cũng phải xem lại là tiền gì.
+
+Mình mở source code ra để xem việc "chỉnh máy" này nằm ở đâu. Phép nhân ở trên đi qua ba bước.
+
+**Bước 1: pandas giao việc cho NumPy.** Pandas không tự nhân. Nó lấy mảng NumPy bên trong mỗi cột rồi chuyển đi, giống như ôm nguyên hai cọc tiền bỏ vào máy. Đây là function [`_arith_method` của pandas](https://github.com/pandas-dev/pandas/blob/v3.0.1/pandas/core/base.py), mình đã rút gọn:
+
+```python
+def _arith_method(self, other, op):
+    lvalues = self._values
+    rvalues = extract_array(other, extract_numpy=True, ...)
+    result = ops.arithmetic_op(lvalues, rvalues, op)
+    return self._construct_result(result, name=res_name, other=other)
+```
+
+Ở đây `op` là phép nhân, còn `lvalues` và `rvalues` là hai mảng `price` và `qty`. Sau vài bước kiểm tra, pandas gọi `np.multiply` của NumPy trên hai mảng này.
+
+**Bước 2: NumPy chọn C function theo dtype.** Đây chính là lúc chỉnh máy. `np.multiply` có sẵn nhiều C function, mỗi kiểu dữ liệu một function:
+
+```python
+np.multiply.types
+```
+
+```text
+['??->?', 'bb->b', ..., 'll->l', ..., 'ff->f', 'dd->d', ..., 'OO->O']
+```
+
+Mỗi chữ cái là một kiểu: `d` là `float64`, `l` là `int64`, `O` là `object`. Ví dụ, `dd->d` là function nhận hai số `float64` và trả về một số `float64`.
+
+Cột `price` là `float64`, còn `qty` là `int64`. NumPy đổi `qty` sang `float64` rồi dùng function `dd->d`. Việc chọn function chỉ làm một lần cho cả triệu dòng.
+
+**Bước 3: C function chạy hết cả cọc.** Dưới đây là dạng đơn giản nhất của function đó [trong source code của NumPy](https://github.com/numpy/numpy/blob/v2.4.3/numpy/_core/src/umath/loops_arithm_fp.dispatch.c.src). Mình đã thay tên kiểu vào cho dễ đọc:
+
+```c
+for (; len > 0; --len, src0 += ssrc0, src1 += ssrc1, dst += sdst) {
+    const double a = *((double *)src0);
+    const double b = *((double *)src1);
+    *((double *)dst) = a * b;
+}
+```
+
+`src0` và `src1` là địa chỉ của số đang đọc trong hai cột, `dst` là nơi ghi kết quả. Mỗi vòng lặp chỉ đọc hai số, nhân, ghi kết quả, rồi cộng thêm 8 vào mỗi địa chỉ để tới số kế tiếp. Kiểu `double` đã viết sẵn trong code, nên không phải kiểm tra lại ở từng dòng.
+
+Nếu hai cột là `object` thì NumPy dùng [function `OO->O`](https://github.com/numpy/numpy/blob/v2.4.3/numpy/_core/src/umath/loops.c.src). Function này cũng viết bằng C:
+
+```c
+BINARY_LOOP {
+    PyObject *in1 = *(PyObject **)ip1;
+    PyObject *in2 = *(PyObject **)ip2;
+    PyObject **out = (PyObject **)op1;
+    PyObject *ret = f(in1 ? in1 : Py_None, in2 ? in2 : Py_None);
+    ...
+    *out = ret;
+}
+```
+
+`f` ở đây là `PyNumber_Multiply`, function nhân của Python. Với mỗi dòng, nó phải đi theo hai địa chỉ để tìm hai object, xem kiểu của từng object, tìm cách nhân phù hợp, rồi tạo một object mới để chứa kết quả. Nói theo chuyện đám cưới thì mỗi dòng phải mở hai phong bì, nhân xong lại bỏ kết quả vào một phong bì mới.
+
+Mình đo thử hai function này trên cùng một bộ số. Đầu tiên là `dd->d`:
+
+```python
+price = df["price"].to_numpy()
+qty = df["qty"].to_numpy().astype(float)
+%timeit price * qty
+```
+
+```text
+881 µs ± 9.39 µs per loop
+```
+
+Còn đây là `OO->O`:
+
+```python
+price_obj, qty_obj = price.astype(object), qty.astype(object)
+%timeit price_obj * qty_obj
+```
+
+```text
+19.3 ms ± 985 µs per loop
+```
+
+Cả hai đều viết bằng C, nhưng một bên chỉ có nhân, một bên còn phải mở phong bì, nên chậm hơn khoảng 20 lần.
+
+### 2. Cầm cả xấp, không lấy từng tờ
+
+CPU lấy dữ liệu từ RAM khá chậm. Vì vậy mỗi lần lấy, nó không lấy một số mà lấy luôn 64 byte nằm cạnh nhau, tức là 8 số `float64`. Giống như đếm tiền thì cầm cả xấp lên đếm, chứ không ai với tay lấy từng tờ.
+
+Cụm 64 byte đó gọi là **cache line**. Đa số máy dùng cỡ này, riêng máy của mình là 128 byte.
+
+Cách này chỉ có lợi khi các số nằm cạnh nhau. Để kiểm tra, mình cộng một triệu số theo hai cách. Cách đầu, các số nằm sát nhau:
+
+```python
+near = df["price"].to_numpy().copy()
+%timeit near.sum()
+```
+
+```text
+206 µs ± 8.39 µs per loop
+```
+
+Cách sau, vẫn các số đó nhưng mỗi số cách nhau 256 byte:
+
+```python
+box = np.zeros(n * 32)
+box[::32] = near
+far = box[::32]
+%timeit far.sum()
+```
+
+```text
+3.03 ms ± 75.4 µs per loop
+```
+
+Chậm hơn khoảng 15 lần, dù các số và function `sum` đều giống hệt nhau. Lúc này CPU lấy về cả cụm mà chỉ dùng được đúng một số, giống như cầm lên một xấp mà bên trong chỉ có một tờ là tiền.
+
+### 3. Nhiều máy đếm chạy cùng lúc
+
+CPU có những lệnh tính được nhiều số cùng lúc, gọi là [**SIMD**](https://numpy.org/doc/stable/reference/simd/index.html). Giống như có mấy máy đếm đặt cạnh nhau, bấm một nút là cả mấy máy cùng chạy.
+
+Vòng lặp ở bước 3 phía trên là bản đơn giản, mỗi lần nhân một cặp số. Khi các số nằm sát nhau, NumPy dùng bản SIMD này:
+
+```c
+for (; len >= lstep;
+       len -= lstep, src0 += wstep, src1 += wstep, dst += wstep) {
+    npyv_f64 a0 = npyv_load_f64((const double *)src0);
+    npyv_f64 a1 = npyv_load_f64((const double *)(src0 + vstep));
+    npyv_f64 b0 = npyv_load_f64((const double *)src1);
+    npyv_f64 b1 = npyv_load_f64((const double *)(src1 + vstep));
+    npyv_f64 r0 = npyv_mul_f64(a0, b0);
+    npyv_f64 r1 = npyv_mul_f64(a1, b1);
+    npyv_store_f64((double *)dst, r0);
+    npyv_store_f64((double *)(dst + vstep), r1);
+}
+```
+
+Mỗi biến `npyv_f64` chứa được nhiều số, trên máy của mình là 2 số. Mỗi vòng lặp có hai lệnh nhân, nên tính xong 4 dòng một lúc. Có loại CPU chứa được 4 hoặc 8 số trong một biến, nên còn nhanh hơn nữa.
+
+Muốn dùng SIMD thì các số phải cùng kiểu và nằm sát nhau. Tiền còn trong phong bì thì không cho vào máy được.
+
+## Vậy `apply` làm gì mà lâu?
+
+Cũng phép nhân đó, viết bằng `apply`:
+
+```python
+%timeit df.apply(lambda row: row["price"] * row["qty"], axis=1)
+```
+
+```text
+2.7 s ± 63.5 ms per loop
+```
+
+Code nhìn cũng gọn, nhưng `axis=1` nghĩa là pandas gọi function của bạn trên từng dòng, mỗi lần một khách. Lấy khách đầu tiên trong hình ở trên làm ví dụ, tên An, `price` là 12.5, `qty` là 2:
+
+1. Pandas tới từng cọc, lấy ra phần của An: `customer`, `price`, `qty`, `ship`.
+2. Bỏ cả bốn thứ vào một phong bì to. Phong bì này chính là `row`.
+3. Đưa `row` cho function của bạn. Function mở phong bì, tìm `price` và `qty`.
+4. Nhân `12.5 * 2`, được 25.
+5. Làm lại từ đầu với khách tiếp theo, cho tới khi đủ một triệu khách.
+
+Tiền đang xếp cọc gọn gàng, tự nhiên lại nhét vào phong bì rồi mở ra đếm. Vợ mà dậy thấy cảnh này chắc giành đếm luôn.
+
+`row` là một Series chứa dữ liệu của một dòng. Trong dòng có cả tên khách lẫn số tiền, nên Series này phải có kiểu `object`. Vậy là mấy con số lại nằm trong phong bì, và phép nhân quay về kiểu chậm: nhân từng cặp object Python.
+
+`iterrows` cũng làm giống vậy, nhưng còn tạo một Series mới cho mỗi dòng nên chậm hơn nữa:
+
+```python
+%timeit [row["price"] * row["qty"] for _, row in df.iterrows()]
+```
+
+```text
+11.7 s ± 34.4 ms per loop
+```
+
+![Meme Panik Kalm Panik: "A for loop over 1 million rows" thì hoảng, "Just switch to apply()" thì bình tĩnh, "apply() is also a loop" lại hoảng.](../../assets/pandas-panik.jpg)
+
+Đây là kết quả của tất cả các cách, cùng chạy trên một triệu dòng. Cách dùng `zip` mình sẽ nói ở phần sau.
+
+| Cách viết | Thời gian |
+| --- | --- |
+| `df["price"] * df["qty"]` | 1,3 ms |
+| `[p * q for p, q in zip(df["price"], df["qty"])]` | 111 ms |
+| `df.apply(..., axis=1)` | 2,7 giây |
+| `df.iterrows()` | 11,7 giây |
+
+Chạy trên máy của bạn thì số sẽ khác, nhưng cách nào nhanh, cách nào chậm thì vẫn vậy.
+
+## Vậy viết sao cho nhanh?
+
+**Tính trên cả cột.** Cộng, trừ, nhân, chia, so sánh, `sum`, `mean` đều dùng được cho cả cột. Nếu cần điều kiện thì dùng `np.where`. Ví dụ, giảm 10% cho đơn mua từ 5 món trở lên:
+
+```python
+df["price"] = np.where(df["qty"] >= 5, df["price"] * 0.9, df["price"])
+```
+
+**Kiểm tra `df.dtypes`.** Chỉ cần một ô trong file CSV ghi "hỏi lại" thay vì ghi giá, cả cột giá sẽ thành cột chữ. Lệnh sau đổi cột đó về số, ô nào không đổi được sẽ thành `NaN`:
+
+```python
+df["price"] = pd.to_numeric(df["price"], errors="coerce")
+```
+
+**Đổi cột `object` về đúng kiểu rồi mới tính.** Ví dụ cột giá đang là `object` và cần nhân với một cột `float64`. Nhân thẳng vẫn ra kết quả, nhưng phải mở từng phong bì:
+
+```python
+rate = pd.Series(rng.random(n))
+%timeit envelopes * rate
+```
+
+```text
+29.7 ms ± 242 µs per loop
+```
+
+Đổi cột đó sang `float64` rồi mới nhân thì nhanh hơn, dù đã tính cả thời gian đổi:
+
+```python
+%timeit envelopes.astype(float) * rate
+```
+
+```text
+11.5 ms ± 54.4 µs per loop
+```
+
+Phần lớn thời gian ở đây là để rút tiền ra khỏi phong bì. Nếu cột đã được đổi sẵn thì phép nhân chưa tới 1 mili giây:
+
+```python
+clean = envelopes.astype(float)
+%timeit clean * rate
+```
+
+```text
+940 µs ± 6.73 µs per loop
+```
+
+Vì vậy bạn nên đổi kiểu một lần, ngay sau khi đọc dữ liệu. Riêng cột chứa `Decimal`, ví dụ số tiền lấy từ database, thì đổi sang `float` có thể bị lệch số lẻ. Khi đó bạn dùng kiểu decimal của PyArrow, vừa chính xác vừa không phải mở phong bì:
+
+```python
+from decimal import Decimal
+import pyarrow as pa
+
+amount = pd.Series([Decimal("12.50"), Decimal("8.00")])
+amount.astype(pd.ArrowDtype(pa.decimal128(12, 2))) * 2
+```
+
+```text
+0    25.00
+1    16.00
+dtype: decimal128(32, 2)[pyarrow]
+```
+
+**Đừng thêm từng cột một trong vòng lặp.** Mỗi cột thêm vào là một block riêng, giống như khách tới trễ, mỗi người để thêm một cọc lẻ. Khi có hơn 100 block, pandas sẽ hiện warning "DataFrame is highly fragmented". Bạn nên gom các cột mới lại rồi dùng `pd.concat(axis=1)` một lần.
+
+**Không viết được theo cột thì dùng `zip`.** Có những đoạn logic rắc rối, nhiều `if` lồng nhau, khó viết thành phép tính trên cột. Khi đó, bạn lấy đúng những cột cần dùng rồi chạy list comprehension:
+
+```python
+%timeit [p * q for p, q in zip(df["price"], df["qty"])]
+```
+
+```text
+111 ms ± 266 µs per loop
+```
+
+Đây vẫn là vòng lặp Python, nhưng không phải gom cả dòng vào phong bì to, nên nhanh hơn `apply` khoảng 24 lần.
+
+Còn nếu bảng chỉ có vài nghìn dòng và chạy một lần rồi thôi thì cứ `apply` cho khỏe:
+
+```python
+small = df.head(2000)
+%timeit small.apply(lambda row: row["price"] * row["qty"], axis=1)
+```
+
+```text
+5.25 ms ± 36.9 µs per loop
+```
+
+Chưa tới 6 mili giây, không ai kịp thấy đâu.
+
+Tiền đã xếp cọc rồi thì đừng nhét lại vào phong bì nữa. Đếm lẹ rồi đi ngủ, vợ ngủ từ cái thứ 50 rồi.
+
+## Nguồn tham khảo
+
+- https://pandas.pydata.org/docs/user_guide/basics.html#iteration
+- https://pandas.pydata.org/docs/user_guide/enhancingperf.html
+- https://numpy.org/doc/stable/user/whatisnumpy.html
+- https://github.com/pandas-dev/pandas/blob/v3.0.1/pandas/core/internals/managers.py
