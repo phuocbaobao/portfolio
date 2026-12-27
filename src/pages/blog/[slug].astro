@@ -1,48 +1,97 @@
 ---
 import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { formatDate } from '../../lib/site';
+import Cell from '../../components/Cell.astro';
+import Notebook from '../../components/Notebook.astro';
+import PostMeta from '../../components/PostMeta.astro';
 
 export async function getStaticPaths() {
   const posts = await getCollection('blog');
   return posts.map((post) => ({ params: { slug: post.id }, props: { post } }));
 }
 const { post } = Astro.props;
-const { Content } = await render(post);
-const { title, description, date, readTime, author } = post.data;
+const { Content, headings } = await render(post);
+const { title, description } = post.data;
+const sections = headings.filter((h) => h.depth === 2);
+const name = post.id.length > 36 ? `${post.id.slice(0, 34).replace(/-[^-]*$/, '')}…` : post.id;
 ---
 
 <BaseLayout title={title} description={description}>
-  <article>
-    <header class="page-head">
-      <div class="col">
-        <h1>{title}</h1>
-        <p class="meta">By {author}, {formatDate(date)}{readTime && `. ${readTime}.`}</p>
+  <Notebook>
+    <Cell class="title">
+      <Fragment slot="code">bao.blog.<span class="f">read</span>(<span class="s">"{name}"</span>)</Fragment>
+      <h1>{title}</h1>
+      <PostMeta post={post} />
+    </Cell>
+
+    <div class="read">
+      <div class="column">
+        <article class="prose" data-article><Content /></article>
+        <p class="back"><a href="/blog">All posts</a></p>
       </div>
-    </header>
-    <div class="col prose"><Content /></div>
-    <p class="col back"><a href="/blog">All posts</a></p>
-  </article>
+      {sections.length > 1 && (
+        <nav class="sections" aria-label="Sections">
+          <p class="cell bar"><span class="code">post.sections</span></p>
+          <ol>{sections.map((s) => <li><a href={`#${s.slug}`}>{s.text}</a></li>)}</ol>
+        </nav>
+      )}
+    </div>
+  </Notebook>
 </BaseLayout>
 
+<script>
+  // The cell is still running while you read, and gets its number at the end of the post.
+  const label = document.querySelector('.title [data-n]')!;
+  const article = document.querySelector('[data-article]')!;
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.sections a')];
+  const headings = links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1)))!);
+  let done = false;
+  label.textContent = 'In [*]';
+
+  function update() {
+    if (!done && article.getBoundingClientRect().bottom <= innerHeight) {
+      done = true;
+      label.textContent = 'In [1]';
+    }
+    let current = headings.findLastIndex((h) => h.getBoundingClientRect().top < innerHeight * 0.35);
+    if (done && article.getBoundingClientRect().bottom <= innerHeight) current = headings.length - 1;
+    links.forEach((a, i) => (i === Math.max(0, current) ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
+  }
+  addEventListener('scroll', update, { passive: true });
+  addEventListener('resize', update);
+  update();
+</script>
+
 <style>
-  .col { width: 100%; max-width: calc(44rem + var(--gutter) * 2); margin-inline: auto; padding-inline: var(--gutter); }
-  h1 { font-size: var(--step-3); }
-  .meta { margin-top: 1.25rem; color: var(--ink-soft); }
-  .prose { padding-block: clamp(2.5rem, 6vw, 4.5rem) 2rem; font-size: 1.125rem; line-height: 1.7; }
-  .back { padding-bottom: var(--section); font-weight: 650; }
-  .prose :global(> * + *) { margin-top: 1.35rem; }
-  .prose :global(h2) { font-size: var(--step-2); line-height: 1.15; margin-top: 3.25rem; }
-  .prose :global(h3), .prose :global(h4) { font-size: var(--step-1); line-height: 1.25; margin-top: 2.25rem; font-weight: 640; letter-spacing: -0.015em; }
-  .prose :global(ul), .prose :global(ol) { padding-left: 1.4rem; }
-  .prose :global(ul) { list-style: square; }
-  .prose :global(ol) { list-style: decimal; }
+  .notebook h1, h1 { font-size: clamp(2rem, 4.1cqw, 3.6rem); line-height: 1.04; max-width: 19em; }
+
+  .read { display: grid; grid-template-columns: minmax(0, 1fr) clamp(13.75rem, 24cqw, 19.5rem); column-gap: clamp(1.75rem, 5cqw, 4.5rem); align-items: start; margin-top: clamp(1.75rem, 3.4cqw, 2.75rem); }
+  .sections { position: sticky; top: 1rem; }
+  .sections .bar { display: block; margin: 0; }
+  .sections ol { margin-top: 0.6rem; }
+  .sections a { display: block; padding: 0.5rem 1rem; border-radius: 5px; color: var(--ink-soft); text-decoration: none; font-size: 0.9375rem; line-height: 1.4; transition: background-color 160ms ease, color 160ms ease; }
+  .sections a[aria-current] { background: var(--ground); color: var(--ink); font-weight: 600; }
+  @media (hover: hover) and (pointer: fine) { .sections a:hover { color: var(--ink); } }
+
+  .column { max-width: 43rem; margin-left: calc(var(--gutter-n) + 0.875rem); }
+  .back { margin-top: 3rem; font-weight: 640; }
+  .prose { font-size: 1.125rem; line-height: 1.7; }
+  .prose > :global(* + *) { margin-top: 1.35rem; }
+  .prose > :global(h2) { font-size: clamp(1.55rem, 2.6cqw, 2.1rem); line-height: 1.12; letter-spacing: -0.035em; margin-top: 3.5rem; scroll-margin-top: 1.25rem; }
+  .prose > :global(h3) { font-size: 1.3rem; line-height: 1.3; letter-spacing: -0.015em; margin-top: 2.25rem; }
+  .prose > :global(.gil) { margin-block: 1.9rem; }
+  .prose > :global(ul), .prose > :global(ol) { padding-left: 1.4rem; }
+  .prose > :global(ul) { list-style: square; }
+  .prose > :global(ol) { list-style: decimal; }
   .prose :global(li + li) { margin-top: 0.45rem; }
   .prose :global(li::marker) { color: var(--rust); }
   .prose :global(a) { overflow-wrap: anywhere; }
-  .prose :global(img) { height: auto; margin-inline: auto; }
-  .prose :global(blockquote) { background: var(--ground); padding: 1.1rem 1.4rem; font-weight: 560; }
-  .prose :global(code) { font-family: var(--mono); font-size: 0.8em; background: var(--ground); padding: 0.12em 0.35em; border-radius: 3px; }
-  .prose :global(pre) { padding: 1.1rem 1.3rem; overflow-x: auto; line-height: 1.55; }
-  .prose :global(pre code) { background: none; padding: 0; }
+  .prose :global(img) { height: auto; border-radius: 6px; }
+  .prose :global(blockquote) { background: var(--ground); border-radius: 6px; padding: 1rem 1.25rem; font-weight: 560; }
+  .prose :global(:is(p, li) > code) { font: 400 0.8em var(--mono); font-stretch: 87.5%; }
+  .prose > :global(:is(p, ul, ol, blockquote) code) { background: var(--ground); color: var(--rust); padding: 0.12em 0.35em; border-radius: 4px; }
+  .prose :global(pre) { padding: 1.1rem 1.3rem; overflow-x: auto; border-radius: 6px; font: 400 0.8em/1.6 var(--mono); }
+
+  @container (max-width: 900px) { .read { grid-template-columns: minmax(0, 1fr); } .sections { display: none; } }
+  @container (max-width: 640px) { .column { margin-left: 0; } .prose { font-size: 1.0625rem; } }
 </style>

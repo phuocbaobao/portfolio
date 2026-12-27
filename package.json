@@ -10,6 +10,7 @@
     "portrait": "node scripts/portrait.mjs"
   },
   "dependencies": {
+    "@astrojs/mdx": "^4.3.14",
     "@fontsource-variable/instrument-sans": "^6.0.0",
     "@fontsource-variable/martian-mono": "^6.0.1",
     "astro": "^5.16.3"

@@ -1,129 +1,175 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { site, links } from '../lib/site';
+import Cell from '../components/Cell.astro';
+import Notebook from '../components/Notebook.astro';
+import { site } from '../lib/site';
 
 const kinds = ['Replace a spreadsheet', 'Speed up an app', 'Data and forecasting', 'Deployment and cloud', 'Connect systems', 'Something else'];
 ---
 
 <BaseLayout title="Contact Bao Huynh" description="Tell me about your project. Based in Da Nang, Vietnam, available for freelance work.">
-  <div class="page">
-    <div class="wrap grid">
-      <div>
+  <Notebook class="compose">
+    <Fragment slot="top">
+      <Cell n={1}>
+        <Fragment slot="code"><span class="f">help</span>(bao.contact)</Fragment>
         <h1>What needs fixing?</h1>
         <p class="lead">Tell me what your team does today and what should be different. Rough is fine, I'll ask questions.</p>
-        <dl>
-          <div><dt>Email</dt><dd><a href={`mailto:${site.email}`}>{site.email}</a></dd></div>
-          <div><dt>Where I am</dt><dd>Da Nang, Vietnam (UTC+7)<span data-clock></span></dd></div>
-          <div><dt>Elsewhere</dt><dd class="links">{links.map((l) => <a href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a>)}</dd></div>
-        </dl>
-      </div>
+      </Cell>
 
-      <form data-form data-to={site.email} novalidate>
-        <div class="field">
-          <label for="name">Your name</label>
-          <input id="name" name="name" autocomplete="name" required aria-describedby="name-error" />
-          <p class="error" id="name-error" hidden>Add your name so I know who I'm writing to.</p>
-        </div>
-        <fieldset>
-          <legend>What do you need?</legend>
-          <div class="kinds">
-            {kinds.map((k, i) => <label><input type="radio" name="kind" value={k} checked={i === 0} /><span>{k}</span></label>)}
+      <Cell class="call">
+        <Fragment slot="code">bao.<span class="f">contact</span>(name=<span class="s" data-arg-name>"..."</span>, need=<span class="s" data-arg-need>"{kinds[0].toLowerCase()}"</span>)</Fragment>
+        <form data-form data-to={site.email} novalidate>
+          <div class="field">
+            <label for="name">Your name</label>
+            <input id="name" name="name" autocomplete="name" required aria-describedby="name-error" />
+            <p class="error" id="name-error" hidden>Add your name so I know who I'm writing to.</p>
           </div>
-        </fieldset>
-        <div class="field">
-          <label for="message">About the project</label>
-          <textarea id="message" name="message" rows="7" required aria-describedby="message-error"></textarea>
-          <p class="error" id="message-error" hidden>Add a sentence or two about the project.</p>
+          <fieldset>
+            <legend>What do you need?</legend>
+            <div class="kinds">
+              {kinds.map((k, i) => <label><input type="radio" name="kind" value={k} checked={i === 0} /><span>{k}</span></label>)}
+            </div>
+          </fieldset>
+          <div class="field">
+            <label for="message">About the project</label>
+            <textarea id="message" name="message" rows="6" required aria-describedby="message-error"></textarea>
+            <p class="error" id="message-error" hidden>Add a sentence or two about the project.</p>
+          </div>
+          <div class="send">
+            <button class="btn" type="submit">Write the email</button>
+            <button class="btn btn-line" type="button" data-copy>Copy message</button>
+          </div>
+          <p class="hint" role="status" data-status>This opens your email app with the message filled in. Nothing is sent until you send it.</p>
+        </form>
+      </Cell>
+
+      <aside class="figure" aria-label="Preview of your message">
+        <div class="cell preview"><p class="code"><code><span class="f">print</span>(message)</code></p></div>
+        <div class="mail">
+          <dl>
+            <div><dt>To</dt><dd><a href={`mailto:${site.email}`}>{site.email}</a></dd></div>
+            <div><dt>Subject</dt><dd data-subject>{kinds[0]}: project from <span class="blank">your name</span></dd></div>
+          </dl>
+          <div class="body" data-body role="region" aria-label="Message" tabindex="0"></div>
         </div>
-        <div class="send">
-          <button class="btn" type="submit">Write the email</button>
-          <button class="btn btn-line" type="button" data-copy>Copy message</button>
-        </div>
-        <p class="hint" role="status" data-status>This opens your email app with the message filled in. Nothing is sent until you send it.</p>
-      </form>
-    </div>
-  </div>
+      </aside>
+    </Fragment>
+  </Notebook>
 </BaseLayout>
 
 <script>
-  const clock = document.querySelector('[data-clock]');
-  if (clock) {
-    const fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', hour: 'numeric', minute: '2-digit' });
-    const tick = () => { clock.textContent = `It is ${fmt.format(new Date())} here.`; };
-    tick();
-    setInterval(tick, 10_000);
+  import { execute } from '../scripts/execute';
+
+  const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
+  const form = $<HTMLFormElement>('[data-form]');
+  const status = $('[data-status]');
+  const to = form.dataset.to!;
+  const fields = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[required]')];
+
+  const read = () => {
+    const d = new FormData(form);
+    const get = (key: string) => String(d.get(key) ?? '').trim();
+    return { name: get('name'), kind: get('kind'), message: get('message') };
+  };
+  const subject = (kind: string) => `${kind}: project from `;
+  const blank = (text: string) => Object.assign(document.createElement('span'), { className: 'blank', textContent: text });
+
+  // The call and the email are written while the visitor fills in the form.
+  function preview() {
+    const { name, kind, message } = read();
+    $('[data-arg-name]').textContent = `"${name.length > 14 ? `${name.slice(0, 13).trim()}…` : name || '...'}"`;
+    $('[data-arg-need]').textContent = `"${kind.toLowerCase()}"`;
+    $('[data-subject]').replaceChildren(subject(kind), name || blank('your name'));
+    $('[data-body]').replaceChildren(
+      'Hi Bao,\n\n', message || blank('What you write about the project appears here.'), '\n\n', name || blank('Your name'),
+    );
   }
+  form.addEventListener('input', preview);
+  window.addEventListener('pageshow', preview); // the browser may restore what was typed
+  preview();
 
-  const form = document.querySelector<HTMLFormElement>('[data-form]');
-  if (form) {
-    const status = form.querySelector<HTMLElement>('[data-status]')!;
-    const to = form.dataset.to!;
-    const fields = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[required]')];
+  const check = (f: HTMLInputElement | HTMLTextAreaElement) => {
+    const ok = f.value.trim() !== '';
+    f.setAttribute('aria-invalid', String(!ok));
+    document.getElementById(`${f.id}-error`)!.hidden = ok;
+    return ok;
+  };
+  fields.forEach((f) => f.addEventListener('input', () => { if (f.getAttribute('aria-invalid') === 'true') check(f); }));
 
-    const check = (f: HTMLInputElement | HTMLTextAreaElement) => {
-      const ok = f.value.trim() !== '';
-      f.setAttribute('aria-invalid', String(!ok));
-      document.getElementById(`${f.id}-error`)!.hidden = ok;
-      return ok;
-    };
-    fields.forEach((f) => f.addEventListener('input', () => { if (f.getAttribute('aria-invalid') === 'true') check(f); }));
+  const compose = () => {
+    const bad = fields.filter((f) => !check(f));
+    if (bad.length) { bad[0].focus(); return null; }
+    const { name, kind, message } = read();
+    return { subject: subject(kind) + name, body: `Hi Bao,\n\n${message}\n\n${name}` };
+  };
 
-    const compose = () => {
-      const bad = fields.filter((f) => !check(f));
-      if (bad.length) { bad[0].focus(); return null; }
-      const d = new FormData(form);
-      const name = String(d.get('name')).trim();
-      return { subject: `${d.get('kind')}: project from ${name}`, body: `Hi Bao,\n\n${String(d.get('message')).trim()}\n\n${name}` };
-    };
-
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const m = compose();
-      if (!m) return;
-      location.href = `mailto:${to}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
-      status.textContent = `Your email app should be open. If it isn't, copy the message and send it to ${to}.`;
-    });
-    form.querySelector('[data-copy]')!.addEventListener('click', async () => {
-      const m = compose();
-      if (!m) return;
-      try {
-        await navigator.clipboard.writeText(`To: ${to}\nSubject: ${m.subject}\n\n${m.body}`);
-        status.textContent = `Copied. Paste it into an email to ${to}.`;
-      } catch {
-        status.textContent = `Your browser blocked copying. Write to ${to} directly.`;
-      }
-    });
-  }
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const m = compose();
+    if (!m) return;
+    execute(form);
+    location.href = `mailto:${to}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+    status.textContent = `Your email app should be open. If it isn't, copy the message and send it to ${to}.`;
+  });
+  $('[data-copy]').addEventListener('click', async () => {
+    const m = compose();
+    if (!m) return;
+    execute(form);
+    try {
+      await navigator.clipboard.writeText(`To: ${to}\nSubject: ${m.subject}\n\n${m.body}`);
+      status.textContent = `Copied. Paste it into an email to ${to}.`;
+    } catch {
+      status.textContent = `Your browser blocked copying. Write to ${to} directly.`;
+    }
+  });
 </script>
 
 <style>
-  .page { background: var(--ground); padding-block: clamp(2.5rem, 6vw, 5rem) var(--section); }
-  .grid { display: grid; gap: 3rem clamp(2rem, 6vw, 6rem); align-items: start; }
-  @media (min-width: 900px) { .grid { grid-template-columns: 1fr 1fr; } }
-  h1 { font-size: clamp(2.4rem, 1.4rem + 3.6vw, 4.4rem); }
-  .lead { margin-top: 1.25rem; color: var(--ink); }
-  dl { margin-top: 2.5rem; display: grid; gap: 1.25rem; }
-  dt { font-weight: 720; }
-  dd { margin: 0; }
-  [data-clock] { display: block; min-height: 1.6em; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-  .links { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+  :global(.notebook .compose) { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); column-gap: clamp(1.25rem, 3cqw, 2.75rem); }
+  :global(.compose) > .figure { justify-self: stretch; width: 100%; aspect-ratio: auto; display: grid; gap: 0.75rem; }
+  /* Room for the longest call, so typing never moves the form. */
+  :global(.cell.call .code) { min-height: 4.9rem; }
 
-  form { background: #fff; padding: clamp(1.25rem, 3vw, 2.25rem); border-radius: 6px; display: grid; gap: 1.6rem; }
+  form { display: grid; gap: 1.5rem; padding-top: 0.4rem; }
   .field { display: grid; gap: 0.45rem; }
-  .field label, legend { font-weight: 680; padding: 0; }
-  .field input, textarea { width: 100%; border: 2px solid #7d9485; border-radius: 3px; padding: 0.7rem 0.85rem; background: #fff; font-size: 1.0625rem; }
-  textarea { resize: vertical; }
-  .field input:focus-visible, textarea:focus-visible { outline-offset: 0; border-color: var(--green); }
-  [aria-invalid='true'] { border-color: var(--rust) !important; }
+  .field label, legend { font-weight: 640; padding: 0; }
+  .field input, textarea { width: 100%; border: 0; border-radius: 5px; box-shadow: inset 0 0 0 1.5px #7d9485; padding: 0.7rem 0.9rem; background: #fff; }
+  textarea { display: block; resize: vertical; }
+  .field input:focus-visible, textarea:focus-visible { outline-offset: 0; }
+  .field [aria-invalid='true'] { box-shadow: inset 0 0 0 2px var(--rust); }
   .error { color: var(--rust); font-size: var(--step--1); font-weight: 560; }
   fieldset { border: 0; padding: 0; min-width: 0; }
-  .kinds { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+  .kinds { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.55rem; }
   .kinds label { position: relative; cursor: pointer; }
-  .kinds input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-  .kinds span { display: block; padding: 0.55rem 0.95rem; border-radius: 3px; background: var(--ground); font-weight: 580; transition: transform 160ms var(--ease-out); }
+  .kinds input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .kinds span {
+    display: block; padding: 0.56rem 0.8rem; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--line);
+    font-size: 0.9375rem; font-weight: 550; transition: transform 160ms var(--ease-out), background-color 160ms ease;
+  }
   .kinds label:active span { transform: scale(0.97); }
-  .kinds input:checked + span { background: var(--ink); color: #fff; }
+  .kinds input:checked + span { background: var(--ink); color: #fff; box-shadow: none; }
   .kinds input:focus-visible + span { outline: 3px solid var(--green); outline-offset: 3px; }
+  @media (hover: hover) and (pointer: fine) { .kinds input:not(:checked) + span:hover { background: var(--ground); } }
   .send { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-  .hint { color: var(--ink-soft); font-size: var(--step--1); min-height: 3em; }
+  .hint { margin-top: -0.6rem; color: var(--ink-soft); font-size: var(--step--1); min-height: 3.2em; max-width: 58ch; }
+
+  .preview { display: block; margin: 0; }
+  .mail { border-radius: 6px; box-shadow: inset 0 0 0 1.5px var(--line); }
+  dl { display: grid; gap: 0.25rem; padding: 0.9rem 1rem; border-bottom: 1.5px solid var(--line); }
+  dl > div { display: grid; grid-template-columns: 4.1rem minmax(0, 1fr); gap: 0.5rem; }
+  dt { color: var(--ink-soft); }
+  dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .body { padding: 1rem; min-height: 15.5rem; max-height: max(15.5rem, 100svh - 14rem); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mail :global(.blank) { color: var(--ink-soft); }
+
+  @container (max-width: 800px) {
+    :global(.notebook .compose) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    :global(.compose) > .figure { position: static; grid-column: 1; grid-row: auto; width: auto; margin: 1.75rem 0 0 calc(var(--gutter-n) + 0.875rem); }
+    .body { min-height: 11rem; max-height: none; }
+  }
+  @container (max-width: 640px) {
+    :global(.compose) > .figure { margin-left: 0; }
+    :global(.compose > .cell ~ .cell.call) { margin-top: 1.25rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { .kinds label:active span { transform: none; } }
 </style>
