@@ -2,6 +2,7 @@
 import { getCollection } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Cell from '../components/Cell.astro';
+import Notebook from '../components/Notebook.astro';
 import { problems } from '../lib/problems';
 import { formatDate, site } from '../lib/site';
 
@@ -23,127 +24,113 @@ const phases = [
   title="Bao Huynh, senior full-stack engineer in Da Nang"
   description="I turn messy work into software: web apps, data tools and the cloud they run on. Python, Django, Vue and Google Cloud. Available for freelance projects."
 >
-  <div class="notebook">
-    <div class="inner">
-      <div class="top">
-        <Cell n={1} class="intro">
-          <Fragment slot="code">bao.<span class="f">introduce</span>()</Fragment>
-          <h1>I turn messy work into software.</h1>
-          <p class="lead">I'm Bao, a senior full-stack engineer in Da&nbsp;Nang. I build web apps, data tools and the cloud they run on.</p>
-          <p class="cta">
-            <a class="btn" href="/contact">Tell me about your project</a>
-            {site.upwork && <a class="btn btn-line" href={site.upwork} target="_blank" rel="noopener noreferrer">Hire me on Upwork</a>}
-          </p>
-        </Cell>
-
-        <canvas data-portrait role="img" aria-label="Portrait of Bao drawn from the names of the tools Bao works with"></canvas>
-
-        <Cell n={2} class="fix">
-          <Fragment slot="code">bao.<span class="f">fix</span>(<span class="s" data-arg>"{first.label.toLowerCase()}"</span>)</Fragment>
-          <div class="chips" role="group" aria-label="What needs fixing?">
-            {problems.map((p, i) => <button type="button" aria-pressed={i === 0 ? 'true' : 'false'} data-problem={i}>{p.label}</button>)}
-          </div>
-          <div class="result" aria-live="polite">
-            <p class="answer" data-answer>{first.answer}</p>
-            <p class="with" data-with>{first.toolsText}</p>
-          </div>
-        </Cell>
-      </div>
-
-      <Cell n={3} class="featured" id="projects">
-        <Fragment slot="code">bao.projects[<span class="s">0</span>]</Fragment>
-        <h2 class="huge">Empty container planning and booking for a global shipping line</h2>
-        <p class="lead">
-          I lead the technical side of the platform that replaced manual Excel planning and cut
-          operating costs. It runs on Google Cloud with Kubernetes.
-        </p>
-        <div class="parts">
-          <div>
-            <div class="flow" role="img" aria-label="Other systems exchange data with the planning platform through REST APIs and Kafka events.">
-              <span class="box">Other systems</span>
-              <span class="wires"><span>REST API</span><span>Kafka events</span></span>
-              <span class="box main">Planning and booking</span>
-            </div>
-            <h3>Connected to many other systems</h3>
-            <p>Planning needs data that lives elsewhere, so I integrate the platform with other systems through REST APIs and Kafka events.</p>
-          </div>
-          <div>
-            <pre class="diff" aria-label="Pandas replaced with Polars"><code><span class="del">- import pandas as pd</span><span class="add">+ import polars as pl</span></code></pre>
-            <h3>Significantly faster on Polars</h3>
-            <p>We migrated the data processing from Pandas to Polars, and it sped up considerably.</p>
-          </div>
-        </div>
-      </Cell>
-
-      <Cell n={4}>
-        <Fragment slot="code">bao.projects[<span class="s">1</span>:]</Fragment>
-        <h2 class="sr-only">More projects</h2>
-        <table>
-          <thead><tr><th><span class="sr-only">Row</span></th><th scope="col">built</th><th scope="col">result</th><th scope="col">with</th></tr></thead>
-          <tbody>
-            {projects.map((p, i) => <tr><td>{i + 1}</td><td><strong>{p.name}</strong></td><td>{p.result}</td><td>{p.tools}</td></tr>)}
-          </tbody>
-        </table>
-      </Cell>
-
-      <Cell n={5} class="speed">
-        <Fragment slot="code">bao.<span class="f">time_to_ship</span>(<span class="s">"one feature"</span>)</Fragment>
-        <button slot="action" class="run" type="button" data-run>Run</button>
-        <h2>New features ship 3× faster</h2>
-        <p class="lead">
-          I work with AI-DLC, the AI-driven development life cycle from AWS. On my recent work it
-          has meant fewer bugs, and 100% of the agreed requirements delivered.
-        </p>
-        <div class="bars" data-bars role="img" aria-label="Relative time to ship one feature: three units before, one unit with AI-DLC.">
-          <span>Before</span><i></i>
-          <span>With AI-DLC</span><i class="quick"></i>
-        </div>
-        <ol>
-          {phases.map((p) => <li><h3>{p.name}</h3><p>{p.body}</p></li>)}
-        </ol>
-      </Cell>
-
-      {latest && (
-        <Cell n={6}>
-          <Fragment slot="code">bao.blog.<span class="f">latest</span>()</Fragment>
-          <h2 class="post"><a href={`/blog/${latest.id}`}>{latest.data.title}</a></h2>
-          <p class="meta">{formatDate(latest.data.date)}{latest.data.readTime && `. ${latest.data.readTime}.`}</p>
-        </Cell>
-      )}
-
-      <Cell>
-        <Fragment slot="code">bao.<span class="f">contact</span>(<span class="s">"your project"</span>)</Fragment>
-        <h2>This cell hasn't run yet</h2>
-        <p class="lead">It needs one argument from you.</p>
+  <Notebook>
+    <Fragment slot="top">
+      <Cell n={1} class="intro">
+        <Fragment slot="code">bao.<span class="f">introduce</span>()</Fragment>
+        <h1>I turn messy work into software.</h1>
+        <p class="lead">I'm Bao, a senior full-stack engineer in Da&nbsp;Nang. I build web apps, data tools and the cloud they run on.</p>
         <p class="cta">
           <a class="btn" href="/contact">Tell me about your project</a>
           {site.upwork && <a class="btn btn-line" href={site.upwork} target="_blank" rel="noopener noreferrer">Hire me on Upwork</a>}
         </p>
       </Cell>
-    </div>
-  </div>
+
+      <canvas class="figure" data-portrait role="img" aria-label="Portrait of Bao drawn from the names of the tools Bao works with"></canvas>
+
+      <Cell n={2} class="fix">
+        <Fragment slot="code">bao.<span class="f">fix</span>(<span class="s" data-arg>"{first.label.toLowerCase()}"</span>)</Fragment>
+        <div class="chips" role="group" aria-label="What needs fixing?">
+          {problems.map((p, i) => <button type="button" aria-pressed={i === 0 ? 'true' : 'false'} data-problem={i}>{p.label}</button>)}
+        </div>
+        <div class="result" aria-live="polite">
+          <p class="answer" data-answer>{first.answer}</p>
+          <p class="with" data-with>{first.toolsText}</p>
+        </div>
+      </Cell>
+    </Fragment>
+
+    <Cell n={3} class="featured" id="projects">
+      <Fragment slot="code">bao.projects[<span class="s">0</span>]</Fragment>
+      <h2 class="huge">Empty container planning and booking for a global shipping line</h2>
+      <p class="lead">
+        I lead the technical side of the platform that replaced manual Excel planning and cut
+        operating costs. It's built as microservices and runs on Google Cloud with Kubernetes.
+      </p>
+      <div class="parts">
+        <div>
+          <div class="flow" role="img" aria-label="Other systems exchange data with the planning platform through REST APIs and Kafka events.">
+            <span class="box">Other systems</span>
+            <span class="wires"><span>REST API</span><span>Kafka events</span></span>
+            <span class="box main">Planning and booking</span>
+          </div>
+          <h3>Connected to many other systems</h3>
+          <p>Planning needs data that lives elsewhere, so I integrate the platform with other systems through REST APIs and Kafka events.</p>
+        </div>
+        <div>
+          <pre class="diff" aria-label="Pandas replaced with Polars"><code><span class="del">- import pandas as pd</span><span class="add">+ import polars as pl</span></code></pre>
+          <h3>Significantly faster on Polars</h3>
+          <p>We migrated the data processing from Pandas to Polars, and it sped up considerably.</p>
+        </div>
+      </div>
+    </Cell>
+
+    <Cell n={4}>
+      <Fragment slot="code">bao.projects[<span class="s">1</span>:]</Fragment>
+      <h2 class="sr-only">More projects</h2>
+      <table>
+        <thead><tr><th><span class="sr-only">Row</span></th><th scope="col">built</th><th scope="col">result</th><th scope="col">with</th></tr></thead>
+        <tbody>
+          {projects.map((p, i) => <tr><td>{i + 1}</td><td><strong>{p.name}</strong></td><td>{p.result}</td><td>{p.tools}</td></tr>)}
+        </tbody>
+      </table>
+    </Cell>
+
+    <Cell n={5} class="speed">
+      <Fragment slot="code">bao.<span class="f">time_to_ship</span>(<span class="s">"one feature"</span>)</Fragment>
+      <button slot="action" class="run" type="button" data-run>Run</button>
+      <h2>New features ship 3× faster</h2>
+      <p class="lead">
+        I work with AI-DLC, the AI-driven development life cycle from AWS. On my recent work it
+        has meant fewer bugs, and 100% of the agreed requirements delivered.
+      </p>
+      <div class="bars" data-bars role="img" aria-label="Relative time to ship one feature: three units before, one unit with AI-DLC.">
+        <span>Before</span><i></i>
+        <span>With AI-DLC</span><i class="quick"></i>
+      </div>
+      <ol>
+        {phases.map((p) => <li><h3>{p.name}</h3><p>{p.body}</p></li>)}
+      </ol>
+    </Cell>
+
+    {latest && (
+      <Cell n={6}>
+        <Fragment slot="code">bao.blog.<span class="f">latest</span>()</Fragment>
+        <h2 class="post"><a href={`/blog/${latest.id}`}>{latest.data.title}</a></h2>
+        <p class="meta">{formatDate(latest.data.date)}{latest.data.readTime && `. ${latest.data.readTime}.`}</p>
+      </Cell>
+    )}
+
+    <Cell>
+      <Fragment slot="code">bao.<span class="f">contact</span>(<span class="s">"your project"</span>)</Fragment>
+      <h2>This cell hasn't run yet</h2>
+      <p class="lead">It needs one argument from you.</p>
+      <p class="cta">
+        <a class="btn" href="/contact">Tell me about your project</a>
+        {site.upwork && <a class="btn btn-line" href={site.upwork} target="_blank" rel="noopener noreferrer">Hire me on Upwork</a>}
+      </p>
+    </Cell>
+  </Notebook>
 </BaseLayout>
 
 <script>
   import { problems } from '../lib/problems';
+  import { execute } from '../scripts/execute';
   import { createPortrait } from '../scripts/portrait';
 
   const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
   const portrait = createPortrait($<HTMLCanvasElement>('[data-portrait]'));
   portrait.light(problems[0].tools);
-
-  // Execution counter, as in Jupyter: [*] while running, then the next number.
-  let count = document.querySelectorAll('[data-cell]').length - 1;
-  const timers = new WeakMap<Element, number>();
-  function execute(from: Element, done?: () => void) {
-    const label = from.closest('[data-cell]')!.querySelector('[data-n]')!;
-    clearTimeout(timers.get(label));
-    label.textContent = 'In [*]';
-    timers.set(label, window.setTimeout(() => {
-      label.textContent = `In [${++count}]`;
-      done?.();
-    }, 180));
-  }
 
   const buttons = document.querySelectorAll<HTMLButtonElement>('[data-problem]');
   const answer = $('[data-answer]'), tools = $('[data-with]'), arg = $('[data-arg]');
@@ -174,31 +161,9 @@ const phases = [
 </script>
 
 <style>
-  .notebook { max-width: 90rem; margin-inline: auto; container-type: inline-size; }
-  .inner { --gutter-n: 4.6rem; padding: 0 var(--gutter) var(--section); }
-  @container (max-width: 900px) { .inner { --gutter-n: 3.25rem; } }
-
-  /* Two cells on the left, the portrait beside both, standing on cell 3. */
-  .top { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: clamp(0.5rem, 2cqw, 2rem); }
-  .top > :global(.cell) { align-content: start; }
-  .top > :global(.intro) { margin-top: 0.75rem; }
-  .top > :global(.fix) { margin-top: clamp(1.6rem, 3cqw, 2.5rem); padding-bottom: clamp(1.75rem, 3.4cqw, 3rem); }
-  canvas { grid-column: 2; grid-row: 1 / 3; align-self: end; width: 100%; aspect-ratio: 1560 / 1640; touch-action: pan-y; }
-  .inner > :global(.featured) { margin-top: 0; }
-
-  h1 { font-size: clamp(2.4rem, 4.7cqw, 4.25rem); line-height: 1.02; padding-top: 0.5rem; }
+  canvas { touch-action: pan-y; }
   h2 { font-size: clamp(1.7rem, 4cqw, 3.4rem); padding-top: 0.4rem; }
-  .lead { margin-top: 1rem; max-width: 36ch; }
-
-  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-  .chips button {
-    border: 0; border-radius: 5px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--line);
-    padding: 0.56rem 0.8rem; font-size: 0.9375rem; font-weight: 550; cursor: pointer;
-    transition: transform 160ms var(--ease-out), background-color 160ms ease;
-  }
-  .chips button:active, .run:active { transform: scale(0.97); }
-  .chips [aria-pressed='true'] { background: var(--ink); color: #fff; box-shadow: none; }
-  @media (hover: hover) and (pointer: fine) { .chips button:not([aria-pressed='true']):hover { background: var(--ground); } }
+  .run:active { transform: scale(0.97); }
   .result { transition: opacity 160ms var(--ease-out), filter 160ms var(--ease-out); }
   .result.running { opacity: 0; filter: blur(3px); }
   .answer { margin-top: 1rem; min-height: 5em; font-size: clamp(1.25rem, 2.3cqw, 1.875rem); line-height: 1.25; letter-spacing: -0.02em; font-weight: 560; }
@@ -206,7 +171,7 @@ const phases = [
   /* Narrow columns: hold room for the longest problem and answer. */
   @container (max-width: 900px) {
     .answer { min-height: 6.25em; }
-    .top > :global(.fix .code) { min-height: 4.4rem; }
+    :global(.cell.fix .code) { min-height: 4.4rem; }
   }
   .with { margin-top: 0.5rem; color: var(--rust); font-weight: 600; }
   @container (min-width: 641px) and (max-width: 900px) { .with { min-height: 3.1em; } }
@@ -239,7 +204,7 @@ const phases = [
 
   .run { flex: none; border: 0; border-radius: 5px; background: var(--green); color: #fff; padding: 0.4rem 0.9rem; font: 600 0.875rem/1.5 var(--sans); cursor: pointer; transition: transform 160ms var(--ease-out); }
   .speed :global(.lead), .lead { text-wrap: pretty; }
-  h2 + .lead { max-width: 56ch; }
+  :global(.notebook) h2 + .lead { max-width: 56ch; }
   .bars { display: grid; grid-template-columns: max-content 1fr; gap: 0.6rem 1rem; align-items: center; margin-top: 1.75rem; font-weight: 600; }
   .bars i { display: block; height: clamp(2.1rem, 4cqw, 3.4rem); background: #b9cabf; transform-origin: left; }
   .bars .quick { width: 33.333%; background: var(--green); }
@@ -254,15 +219,10 @@ const phases = [
   .post { font-size: clamp(1.25rem, 2.6cqw, 2rem); line-height: 1.2; letter-spacing: -0.02em; max-width: 24em; }
   .post a { text-decoration-color: var(--line); text-decoration-thickness: 2px; }
   .meta { color: var(--ink-soft); margin-top: 0.4rem; }
-  .cta { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.4rem; }
 
   @container (max-width: 640px) {
-    .top { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-    canvas { grid-column: 1; grid-row: auto; margin-top: 0.9rem; }
-    .top > :global(.fix) { margin-top: 0; }
-    .top > :global(.fix .n) { padding-top: 0.75rem; }
     .answer { min-height: 3.8em; }
-    .top > :global(.fix .code) { min-height: 3.375rem; }
+    :global(.cell.fix .code) { min-height: 3.375rem; }
     ol, .parts { grid-template-columns: 1fr; }
     table, tbody, tr, td { display: block; }
     thead, td:first-child { display: none; }
@@ -273,6 +233,6 @@ const phases = [
   @media (prefers-reduced-motion: reduce) {
     .result.running { filter: none; }
     .bars.go i { animation: none; }
-    .chips button:active, .run:active { transform: none; }
+    .run:active { transform: none; }
   }
 </style>
