@@ -1,0 +1,132 @@
+---
+/** Where four prices live in memory: side by side as float64, or as Python objects reached through addresses. */
+interface Props { lang?: 'en' | 'vi' }
+const { lang = 'en' } = Astro.props;
+const t = {
+  en: {
+    play: 'Run', kinds: 'Column type', number: 'float64 (a stack of cash)', object: 'object (envelopes)',
+    numberColumn: 'The column: 4 numbers, 8 bytes each', objectColumn: 'The column: 4 addresses, 8 bytes each',
+    elsewhere: 'Somewhere else in memory: 4 Python objects, 24 bytes each',
+    goTo: 'go to', address: 'address', bytes: 'bytes', count: 'ref count', type: 'type',
+    numberCaption: '32 bytes in total. The numbers are side by side, so the CPU gets them all in one go.',
+    objectCaption: '32 bytes of addresses and 96 bytes of objects, 128 in total. Each number has to be looked up separately.',
+    numberLabel: 'Four prices of 8 bytes each, next to each other from byte 1000 to byte 1031.',
+    objectLabel: 'The column holds four addresses: 5104, 7312, 5024 and 6080. At each address there is a Python object with a reference count, a type and the price.',
+    note: 'The addresses are only examples. Each white mark is 1 byte.',
+  },
+  vi: {
+    play: 'Chạy thử', kinds: 'Kiểu của cột', number: 'float64 (cọc tiền)', object: 'object (phong bì)',
+    numberColumn: 'Cột: 4 số, mỗi số 8 byte', objectColumn: 'Cột: 4 địa chỉ, mỗi địa chỉ 8 byte',
+    elsewhere: 'Chỗ khác trong bộ nhớ: 4 object Python, mỗi object 24 byte',
+    goTo: 'đi tới', address: 'địa chỉ', bytes: 'byte', count: 'số đếm', type: 'kiểu',
+    numberCaption: 'Tổng cộng 32 byte. Các số nằm sát nhau nên CPU lấy một lần là đủ.',
+    objectCaption: '32 byte địa chỉ và 96 byte object, tổng cộng 128 byte. Mỗi số phải đi tìm riêng một lần.',
+    numberLabel: 'Bốn giá tiền, mỗi giá 8 byte, nằm sát nhau từ byte 1000 tới byte 1031.',
+    objectLabel: 'Cột chứa bốn địa chỉ: 5104, 7312, 5024 và 6080. Ở mỗi địa chỉ là một object Python gồm số đếm, kiểu và giá tiền.',
+    note: 'Địa chỉ trong hình chỉ là ví dụ. Mỗi vạch trắng là 1 byte.',
+  },
+}[lang];
+
+const prices = ['12.5', '8.0', '21.0', '5.5'];
+const addresses = [5104, 7312, 5024, 6080]; // where the object for each price lives
+const objects = addresses.map((address, i) => ({ address, i })).sort((a, b) => a.address - b.address);
+const range = (i: number) => `${1000 + i * 8}–${1007 + i * 8}`;
+---
+
+<div class="drawing" data-kind="number" data-memory>
+  <p class="bar"><code>df[<span class="s">"price"</span>].<span class="f">sum</span>()</code><button type="button" class="play" data-play>{t.play}</button></p>
+  <div class="chips" role="group" aria-label={t.kinds}>
+    <button type="button" aria-pressed="true" data-pick="number">{t.number}</button>
+    <button type="button" aria-pressed="false" data-pick="object">{t.object}</button>
+  </div>
+  <div class="view" data-view="number" role="img" aria-label={t.numberLabel}>
+    <p class="head">{t.numberColumn}</p>
+    <div class="column">
+      {prices.map((price, i) => (
+        <div><small>[{i}]</small><div class="box" style="--step:0"><b>{price}</b><i></i></div><small><span>{t.bytes}</span> {range(i)}</small></div>
+      ))}
+    </div>
+  </div>
+  <div class="view" data-view="object" role="img" aria-label={t.objectLabel}>
+    <p class="head">{t.objectColumn}</p>
+    <div class="column">
+      {addresses.map((address, i) => (
+        <div><small>[{i}]</small><div class="box address" style={`--step:${i * 2}`}><b><span>{t.goTo}</span> {address}</b><i></i></div><small><span>{t.bytes}</span> {range(i)}</small></div>
+      ))}
+    </div>
+    <p class="head">{t.elsewhere}</p>
+    <div class="objects">
+      {objects.map(({ address, i }) => (
+        <div><small>{t.address} {address}</small><div class="box object" style={`--step:${i * 2 + 1}`}><span>{t.count}: 1</span><span>{t.type}: float</span><b>{prices[i]}</b></div></div>
+      ))}
+    </div>
+  </div>
+  <p class="answer" aria-live="polite" data-caption data-number={t.numberCaption} data-object={t.objectCaption}>{t.numberCaption}</p>
+  <p class="note">{t.note}</p>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-memory]').forEach((chart) => {
+    const caption = chart.querySelector<HTMLElement>('[data-caption]')!;
+    const picks = chart.querySelectorAll<HTMLButtonElement>('[data-pick]');
+    const play = () => {
+      chart.classList.remove('go');
+      void chart.offsetWidth; // restart the timeline
+      chart.classList.add('go');
+    };
+    picks.forEach((b) =>
+      b.addEventListener('click', () => {
+        const kind = b.dataset.pick as 'number' | 'object';
+        picks.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+        chart.dataset.kind = kind;
+        caption.textContent = caption.dataset[kind]!;
+        play();
+      }),
+    );
+    chart.querySelector('[data-play]')!.addEventListener('click', play);
+  });
+</script>
+
+<style>
+  .drawing { container: drawing / inline-size; font-size: 1.0625rem; line-height: 1.6; }
+  .bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.875rem; min-height: 3.375rem; max-width: none; padding: 0.6rem 1rem;
+    background: var(--ground); border-radius: 6px; font: 400 clamp(0.8125rem, 2.4cqw, 1rem) / 1.6 var(--mono); font-stretch: 87.5%;
+  }
+  .bar code { font: inherit; padding: 0; background: none; color: inherit; }
+  .f { color: var(--green); }
+  .s { color: var(--rust); }
+  .play { flex: none; border: 0; border-radius: 5px; background: var(--green); color: #fff; padding: 0.4rem 0.9rem; font: 600 0.875rem/1.5 var(--sans); cursor: pointer; transition: transform 160ms var(--ease-out); }
+  .play:active { transform: scale(0.97); }
+  .chips { margin: 0.75rem 0 1.25rem; }
+
+  [data-kind='number'] [data-view='object'], [data-kind='object'] [data-view='number'] { display: none; }
+  .head { max-width: none; margin-bottom: 0.3rem; font-size: 0.9375rem; font-weight: 640; line-height: 1.4; }
+  .column { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .column + .head { margin-top: 1.4rem; }
+  .objects { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
+  small { display: block; color: var(--ink-soft); font-size: 0.8125rem; line-height: 1.7; text-align: center; }
+  .box { background: var(--green); color: #fff; text-align: center; line-height: 1.35; }
+  .box b { display: block; padding: 0.55rem 0.2rem 0.4rem; font-weight: 640; }
+  .box b span { font-weight: 450; font-size: 0.8125rem; }
+  .column > div + div .box { box-shadow: inset 2px 0 #fff; }
+  .address { background: var(--rust); }
+  /* Eight bytes. */
+  .box i { display: block; height: 0.5rem; margin: 0 0.35rem; padding-bottom: 0.4rem; box-sizing: content-box; background: repeating-linear-gradient(90deg, transparent 0 2px, rgb(255 255 255 / 0.6) 2px 12.5%) content-box; }
+  .object { border-radius: 4px; overflow: hidden; font-size: 0.875rem; }
+  .object span { display: block; padding: 0.25rem 0.2rem; border-bottom: 1px solid rgb(255 255 255 / 0.45); }
+  .object b { font-size: 1.0625rem; }
+
+  .go .box { animation: read 1ms linear calc(var(--step) * 380ms + 300ms) backwards; }
+  @keyframes read { from { background: var(--ground); color: var(--ink); } }
+
+  .answer, .note { max-width: none; }
+  .answer { margin-top: 1rem; min-height: 3.2em; font-weight: 560; }
+  .note { color: var(--ink-soft); font-size: var(--step--1); }
+  @container drawing (max-width: 520px) {
+    .objects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .column small span { display: none; }
+    .address b span { display: block; }
+  }
+  @media (prefers-reduced-motion: reduce) { .go .box { animation: none; } .play:active { transform: none; } }
+</style>
