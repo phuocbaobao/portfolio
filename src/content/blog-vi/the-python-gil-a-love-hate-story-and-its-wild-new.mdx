@@ -1,0 +1,123 @@
+---
+title: "GIL trong Python, kể bằng chuyện quán nhậu"
+date: "2025-12-07"
+description: "Máy 16 core, code mở 8 thread, vậy mà Python chỉ xài đúng một core. Chuyện này giống một quán nhậu đông khách mà cả quán chỉ có một cây bút."
+tags: ["Python"]
+author: "Bao Huynh"
+readTime: "6 phút"
+---
+
+import GilChart from '../../components/GilChart.astro';
+
+Bạn vô quán nhậu, đếm sơ sơ thấy 8 nhân viên. Vậy mà kêu két bia, nửa tiếng chưa thấy đâu. Nhìn kỹ lại thì có đúng một người đang chạy, 7 người kia đứng ngó.
+
+Bực không? Python cũng đối xử với cái máy của bạn y vậy đó. Script tính toán chạy chậm, bạn tách ra 8 thread, chạy lại vẫn chậm y chang. Mở htop lên coi: 16 core, một core làm, 15 core đứng ngó.
+
+Đem lên group hỏi, thế nào cũng có người trả lời đúng ba chữ:
+
+> Do **GIL** đó.
+
+![Meme "trade offer": Python nhận CPU 16 core, còn bạn nhận hiệu năng của 1 core.](../../assets/gil-trade-offer.jpg)
+
+Vậy GIL là cái gì mà ai cũng đổ lỗi cho nó?
+
+## Cả quán có một cây bút
+
+Quay lại cái quán hồi nãy. 7 người kia không phải làm biếng. Tại chủ quán ra một cái luật rất kỳ: cả quán xài chung **một cây bút**, ai cầm bút mới được làm việc. Ghi món, sửa bill, dọn bàn, việc gì cũng phải có bút trong tay.
+
+Thuê 2 nhân viên hay 20 nhân viên thì cũng vậy thôi. Một người làm, còn lại đứng chờ tới lượt.
+
+Trong Python, nhân viên là thread, còn cây bút là GIL (Global Interpreter Lock). Luật của nó đúng một câu: **mỗi lúc chỉ một thread được chạy code Python.**
+
+<GilChart lang="vi" />
+
+Trong hình, "GIL lock" là lúc cầm bút, "GIL release" là lúc đưa bút cho người khác. Cứ vài mili giây Python lại bắt đổi người một lần. Đổi nhanh quá nên nhìn vào tưởng ai cũng đang làm, chứ thật ra lúc nào cũng chỉ có một người làm.
+
+## Sao phải khổ vậy?
+
+Vì Python cần biết khi nào thì được dọn bộ nhớ, và cách nó làm y như quán nhậu canh dọn bàn.
+
+Mỗi bàn có một tờ giấy ghi số người đang ngồi. Có người tới thì cộng 1, có người về thì trừ 1. Về 0 thì dọn bàn cho khách khác.
+
+Object trong Python cũng vậy. Cái nào cũng kẹp theo một "tờ giấy" tên là `ob_refcnt`, ghi số chỗ đang dùng nó:
+
+- `x = [1, 2, 3]`: có một chỗ dùng, ghi **1**.
+- `y = x`: thêm một chỗ nữa, ghi **2**.
+- `del x`: bớt một chỗ, còn **1**.
+- Về **0** thì Python dọn, trả lại bộ nhớ.
+
+Cách này tên là **reference counting**. Dễ hiểu, dọn liền tay, không để dồn. Nó chỉ có một điểm yếu: sợ hai người cùng sửa một tờ giấy.
+
+### Hai người cùng sửa một con số
+
+Giờ bỏ luật cây bút đi, ai cũng có bút riêng. Bàn số 5 còn 2 người, và cả hai đứng dậy về cùng lúc. Hai nhân viên, tức **Thread A** và **Thread B**, cùng chạy ra sửa giấy:
+
+1. **Thread A** nhìn giấy, thấy số `2`.
+2. _Đang tính trừ thì bị khách bàn khác kêu._
+3. **Thread B** nhìn giấy, cũng thấy số `2`.
+4. **Thread B** trừ 1, ghi `1`.
+5. _Thread A quay lại._
+6. **Thread A** nhớ hồi nãy là `2`, trừ 1, cũng ghi `1`.
+
+Hai người về hết rồi mà giấy vẫn ghi **1**. Cả quán tưởng bàn số 5 còn khách, nên không ai dọn. Bàn trống mà để đó tới khuya. Trong code, cái này gọi là **memory leak**.
+
+Lệch kiểu khác còn mệt hơn: cả hai cùng thấy số 0, cùng chạy ra dọn. Người thứ nhất dọn xong, khách mới vừa ngồi xuống, người thứ hai tới bưng luôn đồ ăn của người ta đi. Lỗi này tên là **double free**, và Python gặp nó thì thường là sập luôn, báo segmentation fault.
+
+Có cây bút chung thì khỏi lo mấy chuyện này. Chậm, nhưng không bao giờ ghi nhầm.
+
+## Sao không bỏ quách đi cho rồi?
+
+Có người thử rồi, từ hồi những năm 90. Ý tưởng là bỏ cây bút chung, thay vào đó mỗi bàn gắn một ổ khóa. Muốn sửa giấy bàn nào thì mở khóa bàn đó, sửa xong khóa lại.
+
+Nghe ổn, cho tới lúc quán mở cửa. Python sửa mấy tờ giấy này liên tục, mỗi giây cả triệu lần. Thời gian mở khóa, đóng khóa còn nhiều hơn thời gian làm. Tính ra code chạy một thread bị chậm đi khoảng hai lần, mà hầu hết code Python lại là code một thread.
+
+Bắt số đông chịu chậm để số ít được nhanh thì không ai chịu. Vậy nên suốt 20 năm, cứ có người đề nghị bỏ GIL là lại nhận câu trả lời quen thuộc: thử rồi, không ổn.
+
+Ai cần xài hết core thì dùng `multiprocessing`, tức là mở hẳn thêm vài quán nữa, quán nào có bút của quán đó. Được việc, nhưng tốn mặt bằng, và muốn chuyển đồ qua lại giữa các quán thì hơi cực.
+
+## Cuối cùng cũng có người làm được
+
+Vài năm trước, Sam Gross, một developer ở Meta, đưa ra [một bản Python không có GIL](https://github.com/colesbury/nogil/) mà code một thread không bị chậm đi bao nhiêu. Bàn bạc một thời gian dài, đề xuất này được duyệt, mang tên PEP 703.
+
+Từ Python 3.13 (cuối năm 2024), bạn tải được bản "free-threaded" về chạy thử. Bản này không còn cây bút chung nữa.
+
+> **Python 3.14, ra mắt ngày 7/10/2025,** đã [hỗ trợ chính thức](https://docs.python.org/3/whatsnew/3.14.html) bản free-threaded, không còn là thử nghiệm. Nhưng nó vẫn là một bản cài riêng. Python bạn đang dùng hằng ngày thì nhiều khả năng vẫn còn GIL.
+
+Cái hay là họ không tìm một ổ khóa xịn hơn. Họ sắp xếp lại cách quán làm việc, để ít khi phải giành nhau ngay từ đầu.
+
+### 1. [Bàn ai nấy lo (Biased Reference Counting)](https://peps.python.org/pep-0703/#biased-reference-counting)
+
+Để ý kỹ thì đa số bàn chỉ có một nhân viên phục vụ từ đầu tới cuối. Object cũng vậy, thread nào tạo ra thì thường chỉ thread đó dùng.
+
+Vậy thì chia tờ giấy làm hai cột. **Thread chủ** ghi vào cột riêng của mình, khỏi hỏi ai, nhanh như cũ. **Thread khác** lâu lâu ghé qua thì ghi vào cột chung, bằng lệnh atomic của CPU: chậm hơn một chút nhưng không ghi đè lên nhau.
+
+Người ngoài hiếm khi ghé, nên tính chung vẫn nhanh.
+
+> PR: https://github.com/python/cpython/issues/110481
+
+### 2. [Có những thứ khỏi cần đếm (Immortal Objects)](https://peps.python.org/pep-0703/#immortalization)
+
+Quầy tính tiền thì có ai ngồi hay không cũng để đó, đâu ai đem dọn. Vậy đếm làm gì?
+
+Trong Python, `None`, `True`, `False` và mấy số nguyên nhỏ là những thứ như vậy. Chỗ nào cũng dùng, không bao giờ xóa. Giờ chúng được đánh dấu **immortal**, nghĩa là khỏi cộng, khỏi trừ, khỏi dọn. Bao nhiêu thread dùng cùng lúc cũng không sao.
+
+### 3. [Mỗi người một kệ chén (Mimalloc)](https://peps.python.org/pep-0703/#memory-management)
+
+Hồi trước cả quán lấy chén ở chung một kệ. Có cây bút chung thì không sao, vì mỗi lúc chỉ một người ra lấy. Bỏ cây bút đi là chen nhau bể chén liền. Bộ cấp phát bộ nhớ cũ của Python, `pymalloc`, bị đúng chuyện này.
+
+Bản mới đổi sang Mimalloc của Microsoft. Mỗi thread có kệ riêng, cần bộ nhớ thì lấy ở kệ của mình, khỏi xếp hàng.
+
+## Vậy mình có cần quan tâm không?
+
+Còn tùy bạn làm gì.
+
+Nếu code của bạn chủ yếu chờ API, chờ database thì GIL ít khi là vấn đề, vì trong lúc chờ, Python đã đưa bút cho thread khác rồi.
+
+Còn nếu bạn xử lý dữ liệu, xử lý ảnh hay tính toán nặng bằng Python thì đáng để thử. Nhiều thread chạy thật sự cùng lúc, xài hết core, mà vẫn chung bộ nhớ, không phải tách ra nhiều process như trước. Nhớ kiểm tra xem mấy thư viện bạn dùng đã hỗ trợ bản free-threaded chưa.
+
+GIL hay bị chê, nhưng nhờ nó mà mấy chục năm nay mình viết Python khỏi phải lo mấy chuyện ở trên. Giờ thì quán cũng đủ lớn để mỗi người có một cây bút rồi.
+
+## Nguồn tham khảo
+
+- https://peps.python.org/pep-0703/#reference-counting
+- https://towardsdatascience.com/dont-know-what-is-python-gil-this-may-be-the-easiest-tutorial-3b99805d2225/

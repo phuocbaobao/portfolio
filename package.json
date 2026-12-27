@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.14",
+    "@fontsource-variable/hanken-grotesk": "^6.0.1",
     "@fontsource-variable/instrument-sans": "^6.0.0",
     "@fontsource-variable/martian-mono": "^6.0.1",
     "astro": "^5.16.3"

@@ -12,5 +12,5 @@ export const links = [
   { label: 'Credly', href: site.credly },
 ].filter((l) => l.href);
 
-export const formatDate = (d: Date) =>
-  d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+export const formatDate = (d: Date, lang: 'en' | 'vi' = 'en') =>
+  d.toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });

@@ -7,8 +7,11 @@ import { site, links } from '../lib/site';
 interface Props {
   title: string;
   description: string;
+  lang?: 'en' | 'vi';
+  /** Path of each language version, when there is more than one. */
+  versions?: { en: string; vi: string };
 }
-const { title, description } = Astro.props;
+const { title, description, lang = 'en', versions } = Astro.props;
 const path = Astro.url.pathname.replace(/\/$/, '') || '/';
 const nav = [
   { label: 'About', href: '/about' },
@@ -18,7 +21,7 @@ const nav = [
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={lang}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -26,6 +29,7 @@ const nav = [
     <meta name="theme-color" content="#ffffff" />
     <title>{title}</title>
     <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    {versions && Object.entries(versions).map(([code, href]) => <link rel="alternate" hreflang={code} href={new URL(`${href}/`, Astro.site)} />)}
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />

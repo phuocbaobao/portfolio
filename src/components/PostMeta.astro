@@ -3,14 +3,18 @@
 import type { CollectionEntry } from 'astro:content';
 import { formatDate } from '../lib/site';
 
-interface Props { post: CollectionEntry<'blog'> }
-const { date, readTime, tags } = Astro.props.post.data;
+interface Props { post: CollectionEntry<'blog' | 'blogVi'>; lang?: 'en' | 'vi' }
+const { post, lang = 'en' } = Astro.props;
+const { date, readTime, tags } = post.data;
+const t = lang === 'vi'
+  ? { published: 'Ngày đăng', time: 'Thời gian đọc', topic: 'Chủ đề', topics: 'Chủ đề' }
+  : { published: 'Published', time: 'Reading time', topic: 'Topic', topics: 'Topics' };
 ---
 
 <dl>
-  <div><dt>Published</dt><dd><time datetime={date.toISOString().slice(0, 10)}>{formatDate(date)}</time></dd></div>
-  {readTime && <div><dt>Reading time</dt><dd>{readTime.replace(/ read$/, '')}</dd></div>}
-  {tags.length > 0 && <div><dt>{tags.length > 1 ? 'Topics' : 'Topic'}</dt><dd>{tags.join(', ')}</dd></div>}
+  <div><dt>{t.published}</dt><dd><time datetime={date.toISOString().slice(0, 10)}>{formatDate(date, lang)}</time></dd></div>
+  {readTime && <div><dt>{t.time}</dt><dd>{readTime.replace(/ read$/, '')}</dd></div>}
+  {tags.length > 0 && <div><dt>{tags.length > 1 ? t.topics : t.topic}</dt><dd>{tags.join(', ')}</dd></div>}
 </dl>
 
 <style>
