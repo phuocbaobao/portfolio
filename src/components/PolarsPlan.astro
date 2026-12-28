@@ -1,0 +1,149 @@
+---
+/** The optimizer rewriting one query, a step at a time. `cover` is the still, finished version. */
+interface Props { cover?: boolean; lang?: 'en' | 'vi' }
+const { cover = false, lang = 'en' } = Astro.props;
+const t = {
+  en: {
+    play: 'Play', steps: 'Optimizer steps', first: 'As written', plan: 'What Polars will do', file: 'Reading orders.parquet', sort: 'Customers to put in order',
+    scan: 'read the file', filter: 'keep Da Nang', columns: 'work out total', group: 'add up per customer', order: 'order by total', head: 'take the top 10',
+    all: '7 of 7 columns', four: '4 of 7 columns', only: 'Da Nang rows only', top: 'keep the top 10 only',
+    merged: 'merged into the step above', work: 'Has to be done', skip: 'Skipped', time: 'Query time',
+    captions: [
+      'Polars reads all 7 columns and every row, then runs each step in the order you wrote it.',
+      'No step uses order_id, ship or note, so Polars does not read those three columns.',
+      'The filter moves into the file read. Polars reads city first, then takes only the Da Nang rows from the other columns.',
+      'head(10) moves into the sort. Polars keeps the 10 largest totals and does not put the rest in order.',
+    ],
+    label: 'A query plan with six steps, next to the columns and rows read from the file and the customers that have to be sorted.',
+    note: 'Simplified: 4 rows, and 8 customers with the top 3 kept. The times were measured on the full file of 10 million rows.',
+  },
+  vi: {
+    play: 'Chạy lại', steps: 'Các bước tối ưu', first: 'Chưa tối ưu', plan: 'Các bước Polars sẽ làm', file: 'Đọc file orders.parquet', sort: 'Số khách phải xếp thứ tự',
+    scan: 'đọc file', filter: 'lọc Đà Nẵng', columns: 'tính total', group: 'cộng theo khách', order: 'xếp theo total', head: 'lấy 10 khách đầu',
+    all: '7/7 cột', four: '4/7 cột', only: 'chỉ dòng Đà Nẵng', top: 'chỉ giữ 10 khách đầu',
+    merged: 'đã gộp vào bước trên', work: 'Phải làm', skip: 'Bỏ qua', time: 'Thời gian chạy',
+    captions: [
+      'Polars đọc đủ 7 cột và mọi dòng, rồi làm từng bước theo đúng thứ tự bạn viết.',
+      'Không bước nào dùng order_id, ship và note, nên Polars không đọc ba cột này.',
+      'Bước lọc được gộp vào bước đọc file. Polars đọc cột city trước, rồi chỉ lấy các dòng Đà Nẵng ở những cột còn lại.',
+      'head(10) được gộp vào bước sắp xếp. Polars chỉ giữ 10 khách có tổng tiền lớn nhất, không xếp thứ tự những khách còn lại.',
+    ],
+    label: 'Query plan gồm sáu bước, bên cạnh là các cột và dòng được đọc từ file, và những khách phải xếp thứ tự.',
+    note: 'Hình đã được đơn giản hóa: file chỉ có 4 dòng, và lấy 3 trong 8 khách. Thời gian là số đo trên cả file 10 triệu dòng.',
+  },
+}[lang];
+const ms = (n: string) => (lang === 'vi' ? n.replace('.', ',') : n) + ' ms';
+const times = ['185', '90.7', '70.5', '67.5'].map(ms);
+const steps = [t.first, 'Projection pushdown', 'Predicate pushdown', 'Slice pushdown'];
+const start = cover ? 3 : 0;
+
+const needed = ['customer', 'city', 'price', 'qty'];
+const names = ['order_id', 'customer', 'city', 'price', 'qty', 'ship', 'note'];
+const rows = [
+  ['0', '170k', 'Hue', '41.2', '3', '1.5', 'note 7'],
+  ['1', '127k', 'Da Nang', '8.0', '5', '2.0', 'note 3'],
+  ['2', '102k', 'Ha Noi', '21.0', '1', '4.1', 'note 9'],
+  ['3', '53k', 'Can Tho', '63.7', '8', '0.6', 'note 2'],
+];
+const totals = [412, 910, 155, 640, 873, 290, 731, 508];
+const top = [910, 873, 731];
+/** The step from which a cell is skipped, or none. */
+const skippedAt = (name: string, city: string) => (!needed.includes(name) ? 1 : name !== 'city' && city !== 'Da Nang' ? 2 : undefined);
+const off = (at?: number) => (at !== undefined && at <= start ? '' : undefined);
+---
+
+<div class:list={['plan', { cover }]} data-step={start} data-captions={JSON.stringify(t.captions)} data-times={JSON.stringify(times)}>
+  {!cover && (
+    <div class="chips" role="group" aria-label={t.steps}>
+      {steps.map((s, i) => <button type="button" aria-pressed={String(i === start)} data-go={i}>{s}</button>)}
+      <button type="button" class="run" data-run>{t.play}</button>
+    </div>
+  )}
+  <div class="pair" data-scene role="img" aria-label={t.label}>
+    <div>
+      <p class="head">{t.plan}</p>
+      <div class="nodes">
+        <div class="slot"><div class="node big"><code>scan_parquet</code><span>{t.scan}, <em class="before-1">{t.all}</em><em class="from-1">{t.four}</em></span><strong class="from-2">{t.only}</strong></div></div>
+        <div class="slot"><small class="from-2">{t.merged}</small><div class="node joins-2"><code>filter</code><span>{t.filter}</span></div></div>
+        <div class="slot"><div class="node"><code>with_columns</code><span>{t.columns}</span></div></div>
+        <div class="slot"><div class="node"><code>group_by</code><span>{t.group}</span></div></div>
+        <div class="slot"><div class="node big"><code>sort</code><span>{t.order}</span><strong class="from-3">{t.top}</strong></div></div>
+        <div class="slot"><small class="from-3">{t.merged}</small><div class="node joins-3"><code>head(10)</code><span>{t.head}</span></div></div>
+      </div>
+    </div>
+    <div>
+      <p class="head">{t.file}</p>
+      <div class="grid">
+        {names.map((n) => <b>{n}</b>)}
+        {rows.map((r) => r.map((v, c) => <i data-skip={skippedAt(names[c], r[2])} data-off={off(skippedAt(names[c], r[2]))}>{v}</i>))}
+      </div>
+      <p class="head second">{t.sort}</p>
+      <div class="grid eight">{totals.map((v) => <i data-skip={top.includes(v) ? undefined : 3} data-off={off(top.includes(v) ? undefined : 3)}>{v}</i>)}</div>
+      <p class="legend"><u class="on"></u>{t.work}<u></u>{t.skip}</p>
+    </div>
+  </div>
+  {!cover && (
+    <>
+      <p class="answer" aria-live="polite">{t.time}: <strong data-time>{times[start]}</strong>. <span data-caption>{t.captions[start]}</span></p>
+      <p class="note">{t.note}</p>
+    </>
+  )}
+</div>
+
+<script>
+  import { stepper } from '../lib/stepper';
+  document.querySelectorAll<HTMLElement>('.plan:not(.cover)').forEach((figure) => {
+    const captions = JSON.parse(figure.dataset.captions!);
+    const times = JSON.parse(figure.dataset.times!);
+    const cells = figure.querySelectorAll<HTMLElement>('[data-skip]');
+    stepper(figure, [1800, 4200, 4200], (step) => {
+      cells.forEach((c) => c.toggleAttribute('data-off', Number(c.dataset.skip) <= step));
+      figure.querySelector('[data-time]')!.textContent = times[step];
+      figure.querySelector('[data-caption]')!.textContent = captions[step];
+    });
+  });
+</script>
+
+<style>
+  .plan { container: plan / inline-size; font-size: 0.9375rem; line-height: 1.4; }
+  .chips { margin: 0 0 1.25rem; }
+  .chips .run { background: var(--green); color: #fff; box-shadow: none; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 1.5rem 1.75rem; align-items: start; }
+  .head { font-weight: 640; margin-bottom: 0.6rem; }
+  .second { margin-top: 1.4rem; }
+
+  /* The cover keeps only the columns and rows. */
+  .cover .pair { grid-template-columns: minmax(0, 1fr); }
+  .cover .pair > div:first-child { display: none; }
+  .cover .grid { font-size: 0.8125rem; }
+
+  .nodes { display: grid; gap: 6px; }
+  .slot { position: relative; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--line); }
+  .node { display: grid; align-content: center; min-height: 3.1rem; padding: 0.35rem 0.75rem; border-radius: 5px; background: var(--ground); transition: transform 600ms var(--ease-in-out), opacity 250ms ease 400ms; }
+  .node.big { min-height: 4.5rem; }
+  .node code { font: 400 0.8125rem/1.5 var(--mono); font-stretch: 87.5%; padding: 0; background: none; color: var(--green); }
+  .node span { font-size: 0.875rem; }
+  .slot small { position: absolute; inset: 0; display: grid; align-items: center; padding-inline: 0.75rem; font-size: 0.875rem; color: var(--ink-soft); transition: opacity 250ms ease 400ms; }
+  .node em { font-style: normal; }
+  .node strong { font-size: 0.875rem; font-weight: 640; color: var(--rust); transition: opacity 250ms ease 400ms; }
+
+  /* A step that joins the one above it slides up into it and fades. */
+  .joins-2, .joins-3 { position: relative; z-index: 1; }
+  .plan:is([data-step='2'], [data-step='3']) .joins-2, .plan[data-step='3'] .joins-3 { transform: translateY(calc(-100% - 6px)); opacity: 0; }
+  .plan[data-step='0'] .from-1, .plan:not([data-step='0']) .before-1 { display: none; }
+  .plan:is([data-step='0'], [data-step='1']) .from-2, .plan:not([data-step='3']) .from-3 { opacity: 0; }
+
+  .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; font-size: 0.75rem; }
+  .grid.eight { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .grid b { font-weight: 640; font-size: 0.6875rem; letter-spacing: -0.02em; padding-bottom: 0.15rem; white-space: nowrap; }
+  .grid i { font-style: normal; background: var(--green); color: #fff; padding: 0.5rem 0; text-align: center; font-weight: 560; letter-spacing: -0.02em; border-radius: 3px; white-space: nowrap; transition: background-color 300ms ease, color 300ms ease; }
+  .grid i[data-off] { background: var(--ground); color: var(--ink-soft); }
+  .legend { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.8rem; font-size: 0.875rem; }
+  .legend u { width: 1rem; height: 1rem; border-radius: 3px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line); }
+  .legend u.on { background: var(--green); box-shadow: none; }
+  .legend u:not(.on) { margin-left: 0.8rem; }
+  .answer { max-width: none; margin-top: 1rem; font-size: var(--step-0); min-height: 3.2em; }
+  .note { max-width: none; margin-top: 0.5rem; color: var(--ink-soft); font-size: var(--step--1); }
+  @container plan (max-width: 540px) { .pair { grid-template-columns: minmax(0, 1fr); } .grid, .cover .grid { font-size: 0.6875rem; } .grid b { font-size: 0.625rem; letter-spacing: -0.03em; } .answer { min-height: 8em; } }
+  @media (prefers-reduced-motion: reduce) { .node, .node strong, .slot small, .grid i { transition: none; } }
+</style>

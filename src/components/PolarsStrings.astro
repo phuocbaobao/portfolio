@@ -1,0 +1,112 @@
+---
+/** How Arrow keeps three strings: a 16-byte view for each, and one buffer for the long ones. */
+interface Props { lang?: 'en' | 'vi' }
+const { lang = 'en' } = Astro.props;
+const t = {
+  en: {
+    play: 'Play', group: 'Read a string', views: 'Views, 16 bytes per string', buffer: 'Buffer 0, where the long strings are',
+    length: 'length', text: 'the string itself', prefix: 'first 4 bytes', which: 'buffer', start: 'start at',
+    captions: [
+      '"Hue" is 3 bytes, so it fits in the view. Polars reads it there and never touches the buffer.',
+      'This string is 21 bytes. The view says buffer 0, start at byte 0, so Polars reads bytes 0 to 20.',
+      'This string is 17 bytes. The view says buffer 0, start at byte 21, so Polars reads bytes 21 to 37.',
+    ],
+    label: 'Three 16-byte views. Hue is stored inside its view. The other two views point to bytes 0 to 20 and 21 to 37 of buffer 0.',
+    note: 'Each cell in the buffer is 1 byte. The numbers below it are byte positions.',
+  },
+  vi: {
+    play: 'Chạy lại', group: 'Đọc một string', views: 'Các view, mỗi string 16 byte', buffer: 'Buffer số 0, nơi chứa các string dài',
+    length: 'độ dài', text: 'nội dung string', prefix: '4 byte đầu', which: 'buffer số', start: 'bắt đầu từ',
+    captions: [
+      '"Hue" dài 3 byte nên nằm luôn trong view. Polars đọc ngay tại đây, không cần tới buffer.',
+      'String này dài 21 byte. View ghi buffer số 0, bắt đầu từ byte 0, nên Polars đọc từ byte 0 tới byte 20.',
+      'String này dài 17 byte. View ghi buffer số 0, bắt đầu từ byte 21, nên Polars đọc từ byte 21 tới byte 37.',
+    ],
+    label: 'Ba view, mỗi view 16 byte. "Hue" nằm luôn trong view. Hai view còn lại chỉ tới byte 0 đến 20 và byte 21 đến 37 của buffer số 0.',
+    note: 'Mỗi ô trong buffer là 1 byte. Số bên dưới là vị trí của byte trong buffer.',
+  },
+}[lang];
+const strings = ['Hue', 'Thanh pho Ho Chi Minh', 'Thanh pho Da Nang'];
+const long = strings.slice(1);
+const offsets = [0, long[0].length];
+const bytes = long.flatMap((s, i) => [...s].map((char, at) => ({ char, owner: i + 1, at, position: offsets[i] + at })));
+const marks = [0, 20, 21, 37];
+---
+
+<div class="strings" data-step="0" data-captions={JSON.stringify(t.captions)}>
+  <div class="chips" role="group" aria-label={t.group}>
+    {strings.map((s, i) => <button type="button" aria-pressed={String(i === 0)} data-go={i}>{s}</button>)}
+    <button type="button" class="run" data-run>{t.play}</button>
+  </div>
+  <div data-scene role="img" aria-label={t.label}>
+    <p class="head">{t.views}</p>
+    {strings.map((s, i) => (
+      <div class="view" data-owner={i}>
+        <span><small>{t.length}</small><b>{s.length}</b></span>
+        {i === 0
+          ? <span class="inline"><small>{t.text}</small><b>{s}</b></span>
+          : <><span><small>{t.prefix}</small><b>{s.slice(0, 4)}</b></span><span class="where"><small>{t.which}</small><b>0</b></span><span class="where"><small>{t.start}</small><b>{offsets[i - 1]}</b></span></>}
+      </div>
+    ))}
+    <p class="head second">{t.buffer}</p>
+    <div class="buffer">
+      {bytes.map((b) => <i data-owner={b.owner} style={`--at:${b.at}`}><b>{b.char === ' ' ? '\u00a0' : b.char}</b><small>{marks.includes(b.position) ? b.position : ''}</small></i>)}
+    </div>
+  </div>
+  <p class="answer" aria-live="polite" data-caption>{t.captions[0]}</p>
+  <p class="note">{t.note}</p>
+</div>
+
+<script>
+  import { stepper } from '../lib/stepper';
+  document.querySelectorAll<HTMLElement>('.strings').forEach((figure) => {
+    const captions = JSON.parse(figure.dataset.captions!);
+    stepper(figure, [3600, 4600], (step) => { figure.querySelector('[data-caption]')!.textContent = captions[step]; });
+  });
+</script>
+
+<style>
+  .strings { container: strings / inline-size; font-size: 0.9375rem; line-height: 1.4; }
+  .chips { margin: 0 0 1.25rem; }
+  .chips .run { background: var(--green); color: #fff; box-shadow: none; }
+  .head { font-weight: 640; margin-bottom: 0.6rem; }
+  .second { margin-top: 1.4rem; }
+  [data-owner='0'] { --c: var(--ink); }
+  [data-owner='1'] { --c: var(--green); }
+  [data-owner='2'] { --c: var(--rust); }
+
+  /* Four equal parts of 4 bytes each. A short string takes the last three. */
+  .view { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+  .view + .view { margin-top: 0.5rem; }
+  .view span { display: grid; padding: 0.4rem 0.7rem 0.5rem; background: var(--ground); transition: background-color 250ms ease, color 250ms ease; }
+  .view span:first-child { border-radius: 5px 0 0 5px; }
+  .view span:last-child { border-radius: 0 5px 5px 0; }
+  .view .inline { grid-column: span 3; }
+  .view small { font-size: 0.8125rem; }
+  .view b { font-weight: 640; font-size: 1.0625rem; color: var(--c); transition: color 250ms ease; }
+
+  .buffer { display: grid; grid-template-columns: repeat(38, minmax(0, 1fr)); row-gap: 0.4rem; }
+  .buffer i { font-style: normal; text-align: center; }
+  .buffer b { display: block; padding-block: 0.45rem; background: var(--ground); color: var(--c); font-weight: 560; font-size: 0.875rem; box-shadow: inset 1px 0 #fff; transition: background-color 180ms ease, color 180ms ease; }
+  .buffer small { display: block; height: 1.3em; font-size: 0.75rem; color: var(--ink-soft); }
+
+  /* The view being read lights up first, then the bytes it points to, one after another. */
+  [data-step='0'] .view[data-owner='0'] span,
+  [data-step='1'] .view[data-owner='1'] span,
+  [data-step='2'] .view[data-owner='2'] span { background: var(--c); color: #fff; }
+  [data-step='0'] .view[data-owner='0'] b,
+  [data-step='1'] .view[data-owner='1'] b,
+  [data-step='2'] .view[data-owner='2'] b { color: #fff; }
+  [data-step='1'] .buffer [data-owner='1'] b,
+  [data-step='2'] .buffer [data-owner='2'] b { background: var(--c); color: #fff; transition-delay: calc(700ms + var(--at) * 45ms); }
+
+  .answer { max-width: none; margin-top: 0.8rem; font-size: var(--step-0); min-height: 3.2em; }
+  .note { max-width: none; margin-top: 0.4rem; color: var(--ink-soft); font-size: var(--step--1); }
+  @container strings (max-width: 540px) {
+    .buffer { grid-template-columns: repeat(19, minmax(0, 1fr)); }
+    .view span { padding-inline: 0.45rem; }
+    .view small { font-size: 0.75rem; }
+    .answer { min-height: 6.4em; }
+  }
+  @media (prefers-reduced-motion: reduce) { .view span, .view b, .buffer b { transition: none; transition-delay: 0s !important; } }
+</style>

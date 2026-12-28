@@ -1,0 +1,697 @@
+---
+title: "Bên trong Polars: vì sao nhanh, và khi nào nên thay pandas"
+date: "2026-05-31"
+description: "Cùng một query trên 10 triệu dòng, pandas chạy 377 ms, Polars chạy 67,6 ms. Bài này mở query plan, bộ nhớ và source code của Polars để tìm hiểu vì sao chênh nhau như vậy."
+tags: ["Python", "Polars", "pandas"]
+author: "Bao Huynh"
+readTime: "12 phút"
+---
+
+import PolarsGroupBy from '../../components/PolarsGroupBy.astro';
+import PolarsPlan from '../../components/PolarsPlan.astro';
+import PolarsStrings from '../../components/PolarsStrings.astro';
+
+Mình có một file Parquet 10 triệu đơn hàng và một câu hỏi đơn giản: ở Đà Nẵng, 10 khách nào mua nhiều tiền nhất? Viết bằng pandas thì chạy mất 377 ms. Viết lại bằng Polars thì còn 67,6 ms.
+
+Nhưng nếu chỉ nhân hai cột với nhau, hai thư viện chạy gần như ngang nhau. Với query này, phần lớn chênh lệch đến từ hai chỗ khác: Polars **bỏ bớt việc không cần làm**, rồi **chia phần còn lại cho nhiều core**.
+
+Bài này đi qua từng phần đó, từ query plan xuống tới bộ nhớ và source code. Cuối bài là những chỗ dễ sai khi chuyển code từ pandas sang.
+
+## Bài toán dùng để đo
+
+Dữ liệu được tạo ngẫu nhiên. Mọi thời gian trong bài đo trên máy của mình (Apple M1, 8 core, 16 GB RAM), với Polars 1.41.2, pandas 3.0.3, NumPy 2.4.6 và PyArrow 24.0.0.
+
+```python
+import numpy as np, pandas as pd, polars as pl
+
+n = 10_000_000
+rng = np.random.default_rng(0)
+pl.DataFrame({
+    "order_id": np.arange(n),
+    "customer": rng.integers(0, 200_000, n),
+    "city": rng.choice(["Da Nang", "Ha Noi", "Hue", "Can Tho"], n),
+    "price": rng.random(n) * 100,
+    "qty": rng.integers(1, 10, n),
+    "ship": rng.random(n) * 5,
+    "note": np.char.add("note ", rng.integers(0, 1_000_000, n).astype(str)),
+}).write_parquet("orders.parquet")
+```
+
+Đây là bản pandas, viết theo cách thường gặp:
+
+```python
+def with_pandas():
+    df = pd.read_parquet("orders.parquet")
+    df = df[df["city"] == "Da Nang"]
+    df = df.assign(total=df["price"] * df["qty"])
+    return df.groupby("customer")["total"].sum().nlargest(10)
+
+%timeit with_pandas()
+```
+
+```text
+377 ms ± 10.5 ms per loop
+```
+
+Đây là bản Polars:
+
+```python
+def top(orders):
+    return (
+        orders.filter(pl.col("city") == "Da Nang")
+        .with_columns(total=pl.col("price") * pl.col("qty"))
+        .group_by("customer").agg(pl.col("total").sum())
+        .sort("total", descending=True)
+        .head(10)
+    )
+
+query = top(pl.scan_parquet("orders.parquet"))
+%timeit query.collect()
+```
+
+```text
+67.6 ms ± 287 µs per loop
+```
+
+Hai bản trả về cùng một kết quả. Khác nhau ở chỗ `scan_parquet` không đọc dữ liệu. Nó trả về một `LazyFrame`, và các lệnh `filter`, `group_by`, `sort` phía sau chỉ được ghi lại. Tới khi gọi `collect()`, Polars mới bắt đầu chạy.
+
+## Query plan: xem hết rồi mới chạy
+
+Danh sách các lệnh được ghi lại gọi là **query plan**. Bạn có thể in nó ra. Đây là plan đúng như những gì mình viết, đọc từ dưới lên:
+
+```python
+print(query.explain(optimized=False))
+```
+
+```text
+SLICE[offset: 0, len: 10]
+  SORT BY [descending: [true]] [col("total")]
+    AGGREGATE[maintain_order: false]
+      [col("total").sum()] BY [col("customer")]
+      FROM
+       WITH_COLUMNS:
+       [[(col("price")) * (col("qty").cast(Float64))].alias("total")]
+        FILTER [(col("city")) == ("Da Nang")]
+        FROM
+          Parquet SCAN [orders.parquet]
+          PROJECT */7 COLUMNS
+          ESTIMATED ROWS: 10000000
+```
+
+Đọc đủ 7 cột, lọc theo thành phố, tính `total`, gom nhóm, sắp xếp, lấy 10 dòng đầu. Bản pandas ở trên cũng làm đúng thứ tự này.
+
+Trước khi chạy, **optimizer** của Polars viết lại plan đó. Mình lược bớt vài dòng cho gọn:
+
+```python
+print(query.explain())
+```
+
+```text
+SORT BY [slice: (0, 10), descending: [true]] [col("total")]
+    AGGREGATE[maintain_order: false]
+      [col("total").sum()] BY [col("customer")]
+      FROM
+         WITH_COLUMNS:
+         [[(col("price")) * (col("qty").cast(Float64))].alias("total")]
+          simple π 3/3 ["price", "qty", "customer"]
+            Parquet SCAN [orders.parquet]
+            PROJECT 4/7 COLUMNS
+            SELECTION: [(col("city")) == ("Da Nang")]
+            ESTIMATED ROWS: 10000000
+```
+
+Có ba chỗ thay đổi:
+
+- **Projection pushdown** (chỉ đọc những cột cần dùng). `PROJECT */7` thành `PROJECT 4/7`. Không lệnh nào dùng `order_id`, `ship` và `note`, nên Polars không đọc ba cột này.
+- **Predicate pushdown** (lọc ngay lúc đọc file). Bước `FILTER` không còn nữa. Điều kiện lọc được chuyển vào bước đọc file, thành dòng `SELECTION`.
+- **Slice pushdown** (chỉ giữ số dòng cần lấy). `head(10)` được gộp vào `SORT`. Polars biết trước là chỉ cần 10 khách nên không phải xếp thứ tự cho cả 200 nghìn khách.
+
+Dòng `simple π 3/3` cho thấy sau khi lọc xong, Polars bỏ luôn cột `city`, vì các bước sau không dùng tới nó. Polars làm được vậy vì nó xử lý predicate pushdown trước projection pushdown. Bạn có thể thấy thứ tự này [trong source code của optimizer](https://github.com/pola-rs/polars/blob/py-1.41.2/crates/polars-plan/src/plans/optimizer/mod.rs), đã được rút gọn:
+
+```rust
+// Should be run before projection pushdown.
+// This allows columns only needed for filters to be dropped early.
+if opt_flags.predicate_pushdown() {
+    let mut predicate_pushdown_opt = PredicatePushDown::new(...);
+    let ir = predicate_pushdown_opt.optimize(ir, ir_arena, expr_arena)?;
+    ir_arena.replace(root, ir);
+}
+...
+if opt_flags.projection_pushdown() {
+    projection_pushdown(root, ir_arena, expr_arena);
+}
+```
+
+Hình dưới đây chạy lại ba bước đó. Bạn có thể bấm vào từng bước để xem kỹ hơn:
+
+<PolarsPlan lang="vi" />
+
+Projection pushdown thì dễ hiểu: cột nào không dùng thì không đọc. Predicate pushdown có thêm một chút tính toán. Polars đọc cột `city` trước, rồi ghi lại dòng nào là Đà Nẵng. Với 4 dòng trong hình, nó ghi được:
+
+| Dòng | `city` | Có lấy không? |
+| --- | --- | --- |
+| 0 | Hue | Không |
+| 1 | Da Nang | Có |
+| 2 | Ha Noi | Không |
+| 3 | Can Tho | Không |
+
+Sau đó, khi đọc `customer`, `price` và `qty`, Polars xem lại bảng này và chỉ lấy dòng 1. Cột `city` thì vẫn phải đọc hết, vì có đọc mới biết dòng nào là Đà Nẵng.
+
+### Mỗi bước tối ưu tiết kiệm được bao nhiêu?
+
+Polars cho phép tắt và bật từng bước tối ưu. Mình tắt hết, rồi bật thêm từng bước một:
+
+```python
+flags = pl.QueryOptFlags.none
+%timeit query.collect(optimizations=flags())
+```
+
+```text
+185 ms ± 10.9 ms per loop
+```
+
+Bật projection pushdown:
+
+```python
+%timeit query.collect(optimizations=flags(projection_pushdown=True))
+```
+
+```text
+90.7 ms ± 539 µs per loop
+```
+
+Bật thêm predicate pushdown:
+
+```python
+%timeit query.collect(
+    optimizations=flags(projection_pushdown=True, predicate_pushdown=True)
+)
+```
+
+```text
+70.5 ms ± 906 µs per loop
+```
+
+Bật thêm slice pushdown:
+
+```python
+%timeit query.collect(
+    optimizations=flags(projection_pushdown=True, predicate_pushdown=True, slice_pushdown=True)
+)
+```
+
+```text
+67.5 ms ± 352 µs per loop
+```
+
+Với query này, đọc ít cột đi giúp được nhiều nhất. Slice pushdown chỉ bớt được khoảng 3 ms, vì sắp xếp 200 nghìn khách vốn đã nhanh.
+
+### Bỏ qua cả một khúc của file
+
+File Parquet được chia thành nhiều khúc, gọi là **row group**. File của mình có 82 row group, mỗi khúc tối đa 122.880 dòng. Mỗi khúc có ghi sẵn giá trị nhỏ nhất và lớn nhất của từng cột. Nếu nhìn hai số đó đã biết không có dòng nào thỏa điều kiện, Polars bỏ qua cả khúc.
+
+Hai query dưới đây đều lấy ra khoảng 100 nghìn dòng. Query đầu lọc theo `order_id`, là cột đã xếp theo thứ tự tăng dần:
+
+```python
+orders = pl.scan_parquet("orders.parquet")
+%timeit orders.filter(pl.col("order_id") >= 9_900_000).select(pl.col("price").sum()).collect()
+```
+
+```text
+2.3 ms ± 9.69 µs per loop
+```
+
+Query sau lọc theo `customer`, là cột có giá trị nằm lộn xộn:
+
+```python
+%timeit orders.filter(pl.col("customer") < 2_000).select(pl.col("price").sum()).collect()
+```
+
+```text
+37.3 ms ± 321 µs per loop
+```
+
+Chênh nhau 16 lần. Vì vậy nếu bạn hay lọc theo ngày thì nên sắp xếp theo ngày trước khi ghi file.
+
+### Dùng `read_parquet` thì Polars không tối ưu được
+
+Cả ba bước tối ưu ở trên chỉ có khi bạn dùng `scan_parquet`. Nhiều người chuyển sang Polars nhưng vẫn quen dùng `read_parquet` như bên pandas:
+
+```python
+%timeit top(pl.read_parquet("orders.parquet"))
+```
+
+```text
+178 ms ± 8.77 ms per loop
+```
+
+Thời gian này gần bằng 185 ms ở trên, lúc mình tắt hết các bước tối ưu. Lý do là `read_parquet` đọc ngay cả file vào RAM, đủ 7 cột và 10 triệu dòng. Các lệnh phía sau có viết thế nào thì file cũng đã đọc xong rồi.
+
+Các lệnh phía sau cũng không được tối ưu chung với nhau. Bạn có thể thấy điều đó trong function [`DataFrame.filter`](https://github.com/pola-rs/polars/blob/py-1.41.2/py-polars/src/polars/dataframe/frame.py):
+
+```python
+return (
+    self.lazy()
+    .filter(*predicates, **constraints)
+    .collect(optimizations=QueryOptFlags._eager())
+)
+```
+
+Mỗi lần bạn gọi một lệnh trên `DataFrame`, Polars tạo một query chỉ có đúng lệnh đó rồi `collect()` ngay. Lúc chạy `filter`, nó chưa biết phía sau còn `group_by` và `head(10)`. Cách chạy từng lệnh như vậy gọi là **eager**. Cách ghi lại hết rồi mới chạy gọi là **lazy**.
+
+Với `read_parquet` và các phép tính ở trên, pandas chạy theo kiểu eager. Muốn đọc ít hơn thì bạn phải tự ghi ra cần cột nào, dòng nào:
+
+```python
+def with_pandas_tuned():
+    df = pd.read_parquet(
+        "orders.parquet",
+        columns=["customer", "price", "qty"],
+        filters=[("city", "==", "Da Nang")],
+    )
+    df = df.assign(total=df["price"] * df["qty"])
+    return df.groupby("customer")["total"].sum().nlargest(10)
+
+%timeit with_pandas_tuned()
+```
+
+```text
+168 ms ± 536 µs per loop
+```
+
+Từ 377 ms xuống 168 ms, chỉ nhờ đọc ít hơn. Nếu chưa có thời gian chuyển sang Polars thì bạn nên thử cách này trước.
+
+## Bộ nhớ: dữ liệu nằm theo chuẩn Arrow
+
+Trong [bài về pandas](/blog/why-pandas-is-fast-explained-with-wedding-cash/vi), mình có kể vì sao các số cùng kiểu nằm sát nhau thì tính nhanh. Polars cũng lưu theo cột như vậy, nhưng theo chuẩn [Apache Arrow](https://arrow.apache.org/docs/format/Columnar.html) chứ không dùng mảng NumPy. Hai điểm khác đáng chú ý là ô trống và string.
+
+### Ô trống được ghi bằng một dãy bit riêng
+
+Mảng số nguyên của NumPy không có cách nào ghi "ô này trống". Vì vậy pandas mặc định đổi cả cột sang `float64` để dùng `NaN`:
+
+```python
+pd.Series([1, None, 3])
+```
+
+```text
+0    1.0
+1    NaN
+2    3.0
+dtype: float64
+```
+
+Arrow giữ nguyên cột số nguyên, và dùng thêm một dãy bit để ghi ô nào có giá trị. Mỗi dòng tốn 1 bit:
+
+```python
+bitmap = pl.Series([1, None, 3]).to_arrow().buffers()[0].to_pybytes()
+f"{bitmap[0] & 0b111:03b}"
+```
+
+```text
+'101'
+```
+
+Bit 1 là có giá trị, bit 0 là trống. Ở đây ô ở giữa trống. Cột vẫn là số nguyên `int64`, nên số 1 không bị đổi thành `1.0`.
+
+Vậy mỗi số tốn 8 byte cộng thêm 1 bit? Đúng, nhưng chỉ khi cột có ít nhất một ô trống. Mình tạo hai cột, mỗi cột một triệu số, cột sau có một ô trống, rồi xem mỗi cột dùng bao nhiêu byte:
+
+```python
+full = pl.Series(range(1_000_000))
+gaps = pl.Series([None, *range(999_999)])
+[b and b.size for b in full.to_arrow().buffers()], [b and b.size for b in gaps.to_arrow().buffers()]
+```
+
+```text
+([None, 8000000], [125000, 8000000])
+```
+
+Trong mỗi cặp, số đầu là dãy bit, số sau là các giá trị. Cột không có ô trống thì không cần dãy bit. Cột có ô trống thì tốn thêm 125.000 byte, tức là một triệu bit, nhiều hơn khoảng 1,6%.
+
+Dãy bit nằm ở một vùng nhớ riêng, không xen vào giữa các số. Nhờ vậy các số vẫn nằm sát nhau, mỗi số đúng 8 byte, và vẫn tính nhanh như cũ. Ô trống cũng vẫn chiếm 8 byte trong dãy số.
+
+### Mỗi string là 16 byte
+
+String dài ngắn khác nhau nên không xếp đều như số được. Polars giải quyết bằng cách cho mỗi string một ô cố định 16 byte, gọi là **view**. Đây là [struct đó trong source code](https://github.com/pola-rs/polars/blob/py-1.41.2/crates/polars-arrow/src/array/binview/view.rs):
+
+```rust
+/// If `length <= 12`, these bytes are inlined over the `prefix`, `buffer_idx` and `offset` fields.
+/// If `length > 12`, these fields specify a slice of a buffer.
+pub struct View {
+    /// The length of the string/bytes.
+    pub length: u32,
+    /// First 4 bytes of string/bytes data.
+    pub prefix: u32,
+    /// The buffer index.
+    pub buffer_idx: u32,
+    /// The offset into the buffer.
+    pub offset: u32,
+}
+```
+
+Có hai trường hợp:
+
+- **String dài tối đa 12 byte** thì nằm luôn trong view: 4 byte ghi độ dài, 12 byte còn lại chứa cả string.
+- **String dài hơn 12 byte** thì không đủ chỗ. Nội dung của nó nằm ở một vùng nhớ khác, gọi là **buffer**. View chỉ ghi lại chỗ để tìm.
+
+Mình tạo ba string rồi xem trong view có gì:
+
+```python
+import struct
+
+s = pl.Series(["Hue", "Thanh pho Ho Chi Minh", "Thanh pho Da Nang"])
+buffers = s.to_arrow(compat_level=pl.CompatLevel.newest()).buffers()
+views = buffers[1].to_pybytes()
+
+print(struct.unpack("<I12s", views[0:16]))
+print(struct.unpack("<I4sII", views[16:32]))
+print(struct.unpack("<I4sII", views[32:48]))
+```
+
+```text
+(3, b'Hue\x00\x00\x00\x00\x00\x00\x00\x00\x00')
+(21, b'Than', 0, 0)
+(17, b'Than', 0, 21)
+```
+
+"Hue" dài 3 byte nên nằm trọn trong view, phần dư là các số 0. Hai string kia dài hơn 12 byte, nên nội dung của chúng nằm nối nhau trong buffer:
+
+```python
+buffers[2].to_pybytes()
+```
+
+```text
+b'Thanh pho Ho Chi MinhThanh pho Da Nang'
+```
+
+Đây là ý nghĩa của bốn giá trị trong view thứ ba, `(17, b'Than', 0, 21)`:
+
+| Giá trị | Ý nghĩa |
+| --- | --- |
+| 17 | String dài 17 byte |
+| Than | 4 byte đầu tiên của string |
+| 0 | Nằm trong buffer số 0, là buffer đầu tiên |
+| 21 | Bắt đầu từ byte thứ 21 của buffer đó |
+
+Muốn đọc string này, Polars tới buffer số 0, bỏ qua 21 byte đầu, rồi đọc 17 byte. Kết quả là "Thanh pho Da Nang".
+
+Hình dưới đây vẽ lại cả ba string trong bộ nhớ. Bạn bấm vào từng string để xem Polars đọc nó ở đâu:
+
+<PolarsStrings lang="vi" />
+
+Lưu như vậy giúp so sánh nhanh. Ví dụ với điều kiện `city == "Da Nang"`:
+
+- Tên thành phố trong file đều ngắn, nên cả tên đã nằm trong view. Polars chỉ cần so 16 byte của từng dòng với 16 byte của "Da Nang".
+- Nếu là string dài, Polars so độ dài và 4 byte đầu trước. Hai thứ này có sẵn trong view, khác nhau là biết ngay hai string khác nhau. Chỉ khi cả hai đều giống, nó mới phải tới buffer đọc hết string.
+
+## Chia việc cho nhiều core
+
+Phần chạy thật của Polars viết bằng Rust. Trước khi vào đó, nó nhả GIL ra. Đây là [function `enter_polars`](https://github.com/pola-rs/polars/blob/py-1.41.2/crates/polars-python/src/utils.rs), nơi `collect()` đi qua, mình chỉ giữ lại dòng chính:
+
+```rust
+fn enter_polars<T, E, F>(self, f: F) -> PyResult<T> {
+    ...
+    let ret = self.detach(|| catch_keyboard_interrupt(AssertUnwindSafe(f)));
+    ...
+}
+```
+
+`detach` nghĩa là thread này tạm rời khỏi Python và không giữ GIL nữa. Nhờ vậy, các thread của Rust chạy cùng lúc trên nhiều core mà không phải chờ nhau, khác với các thread Python trong [bài về GIL](/blog/pythons-gil-explained-at-a-vietnamese-beer-joint/vi).
+
+Số thread mặc định bằng số core của máy. Mình đặt lại bằng biến môi trường `POLARS_MAX_THREADS`, rồi chạy query ở đầu bài 15 lần cho mỗi mức. Đoạn này lưu trong file `threads.py`:
+
+```python
+import time, polars as pl
+
+query = (
+    pl.scan_parquet("orders.parquet")
+    .filter(pl.col("city") == "Da Nang")
+    .with_columns(total=pl.col("price") * pl.col("qty"))
+    .group_by("customer").agg(pl.col("total").sum())
+    .sort("total", descending=True).head(10)
+)
+times = []
+for _ in range(15):
+    start = time.perf_counter()
+    query.collect()
+    times.append(time.perf_counter() - start)
+print(pl.thread_pool_size(), "threads:", round(sorted(times)[7] * 1000, 1), "ms")
+```
+
+```bash
+for t in 1 2 4 8; do POLARS_MAX_THREADS=$t python threads.py; done
+```
+
+```text
+1 threads: 256.2 ms
+2 threads: 147.5 ms
+4 threads: 84.9 ms
+8 threads: 67.8 ms
+```
+
+Từ 1 lên 4 thread thì nhanh hơn khoảng 3 lần. Từ 4 lên 8 chỉ nhanh thêm một chút, vì Apple M1 có 4 core mạnh và 4 core tiết kiệm điện.
+
+### `group_by` chạy song song mà không cần phải khóa
+
+Lọc và nhân thì dễ chia việc: mỗi thread nhận một phần của bảng và tự làm phần của mình. `group_by` khó hơn, vì đơn của cùng một khách có thể nằm ở nhiều phần khác nhau.
+
+Ví dụ có 6 đơn, chia cho hai thread:
+
+| Thread | Khách | Tiền |
+| --- | --- | --- |
+| 1 | An | 50 |
+| 1 | Chi | 30 |
+| 1 | An | 20 |
+| 2 | Chi | 40 |
+| 2 | An | 10 |
+| 2 | Tom | 25 |
+
+Cả hai thread đều có đơn của An. Nếu dùng chung một bảng tổng, hai thread có thể cùng lúc sửa tổng tiền của An và làm sai kết quả. Để tránh, mỗi lần sửa phải khóa lại, thread kia phải chờ. Có 10 triệu dòng thì thời gian chờ sẽ rất nhiều.
+
+Polars không dùng chung bảng tổng. Mỗi thread cộng phần của mình trước, sau đó mới gộp lại:
+
+<PolarsGroupBy lang="vi" />
+
+Trong hình có hai khái niệm cần giải thích thêm là hash table và partition. Cả hai đều dựa vào **hash**, tức là một con số được tính từ mã khách. Cùng một khách thì hash luôn giống nhau, dù thread nào tính. Trong hình, số ô là hash chia 4 lấy dư, còn số partition là hash chia 2 lấy dư:
+
+| Khách | Hash | Ô trong bảng | Partition |
+| --- | --- | --- | --- |
+| An | 6 | 2 | 0 |
+| Chi | 3 | 3 | 1 |
+| Tom | 10 | 2 | 0 |
+
+**Hash table giúp tìm nhanh tổng tiền của một khách.** Mỗi thread có một bảng riêng, các ô được đánh số. Gặp một đơn của An, thread tính ra ô 2, tới thẳng ô đó và cộng tiền vào, không phải dò từng khách trong bảng.
+
+Bảng của Polars chỉ có 4.096 ô, để luôn nhỏ và tra nhanh. File của mình có 200 nghìn khách nên chắc chắn có lúc hết chỗ. Trong hình, Tom cũng phải vào ô 2 nhưng An đã ở đó. Khi vậy, Polars để đơn của Tom ra riêng, chưa cộng vội.
+
+**Partition giúp chia việc cho lần cộng cuối.** Lúc này An có 70 ở thread 1 và 10 ở thread 2. Hai số này phải về cùng một chỗ thì mới cộng được. Polars chia mọi thứ thành các nhóm theo hash, mỗi nhóm là một partition. Hash của An luôn là 6, nên cả 70 và 10 đều vào partition 0. Đơn của Tom đang để riêng cũng được chia theo cách này.
+
+Sau đó mỗi partition do một thread cộng. Vì mỗi khách chỉ nằm trong đúng một partition, không có hai thread nào cùng sửa tổng tiền của một khách, nên không cần khóa.
+
+Bạn có thể xem code thật trong [`group_by.rs`](https://github.com/pola-rs/polars/blob/py-1.41.2/crates/polars-stream/src/nodes/group_by.rs). Số partition ở đó bằng số thread. Code thật cũng phức tạp hơn hình: mỗi khách có hai ô để thử, và một khách đang ở trong bảng có thể phải nhường chỗ cho khách khác.
+
+Cuối cùng, Polars nối kết quả của các partition lại. Vì vậy trong hình, thứ tự kết quả là An, Tom, Chi, không theo thứ tự đơn hàng.
+
+### Từng phép tính riêng thì chênh nhau bao nhiêu?
+
+Lần này dữ liệu đã nằm sẵn trong RAM, chỉ đo từng phép tính:
+
+```python
+df = pl.read_parquet("orders.parquet")
+pdf = df.to_pandas()
+
+%timeit pdf["price"] * pdf["qty"]
+%timeit df.select(pl.col("price") * pl.col("qty"))
+
+%timeit pdf.groupby("customer")["price"].sum()
+%timeit df.group_by("customer").agg(pl.col("price").sum())
+
+%timeit pdf.sort_values("price")
+%timeit df.sort("price")
+```
+
+| Phép tính | pandas | Polars |
+| --- | --- | --- |
+| Nhân hai cột | 13,1 ms | 14,7 ms |
+| Gom nhóm rồi cộng | 133 ms | 89 ms |
+| Sắp xếp cả bảng | 2,39 giây | 432 ms |
+
+Nhân hai cột thì ngang nhau, vì cả hai đều là một vòng lặp đơn giản chạy trên mảng liền nhau. Sắp xếp cả bảng thì Polars nhanh hơn khoảng 5,5 lần, vì có nhiều việc để chia cho các core. Với query ở đầu bài, Polars nhanh chủ yếu nhờ đọc file ít hơn.
+
+## Streaming: xử lý file lớn mà ít tốn RAM
+
+Ở bản 1.41.2, Polars có hai cách chạy query, gọi là hai **engine**:
+
+- **In-memory** là mặc định. Polars làm xong một bước cho cả bảng, giữ kết quả trong RAM, rồi mới qua bước sau.
+- **Streaming** thì chia bảng thành nhiều phần nhỏ, mỗi phần khoảng 100 nghìn dòng, gọi là **morsel**. Mỗi phần đi qua các bước rồi được bỏ khỏi RAM, nên không phải giữ cả bảng cùng lúc.
+
+Đây là vòng lặp của [bước lọc trong engine streaming](https://github.com/pola-rs/polars/blob/py-1.41.2/crates/polars-stream/src/nodes/filter.rs), đã được rút gọn:
+
+```rust
+while let Ok(morsel) = recv.recv().await {
+    let morsel = morsel.async_try_map(|df| async move {
+        let mask = slf.predicate.evaluate(&df, ...).await?;
+        let mask = column_to_mask(&mask, df.height())?;
+        // We already parallelize, call the sequential filter.
+        df.filter_seq(mask.as_ref())
+    }).await?;
+    ...
+}
+```
+
+Mỗi thread nhận một morsel, lọc, chuyển cho bước sau, rồi nhận morsel tiếp theo. Với query ở đầu bài, engine streaming cũng chạy nhanh hơn:
+
+```python
+%timeit query.collect(engine="streaming")
+```
+
+```text
+47.7 ms ± 305 µs per loop
+```
+
+Khi phải xử lý cả bảng lớn, streaming còn giúp tiết kiệm RAM. Để kiểm tra, mình làm một việc hay gặp: đọc file, thêm cột `total`, rồi ghi ra file mới.
+
+```python
+big = pl.scan_parquet(["orders.parquet"] * 4)
+big = big.with_columns(total=pl.col("price") * pl.col("qty"))
+```
+
+`["orders.parquet"] * 4` là đọc cùng một file 4 lần, để có 40 triệu dòng. Sau đó mình ghi ra file theo hai cách. Cách thứ nhất, `collect()` đưa cả 40 triệu dòng vào RAM, xong mới ghi:
+
+```python
+big.collect().write_parquet("out.parquet")
+```
+
+Cách thứ hai, `sink_parquet()` dùng engine streaming. Nó đọc một phần, tính, ghi phần đó ra file, rồi mới đọc phần tiếp theo:
+
+```python
+big.sink_parquet("out.parquet")
+```
+
+Mình chạy mỗi cách trong một process riêng và dùng `resource.getrusage` để xem lúc cao nhất nó dùng bao nhiêu RAM:
+
+| Số dòng | Cách 1: collect | Cách 2: sink_parquet |
+| --- | --- | --- |
+| 20 triệu | 2,0 GB | 1,2 GB |
+| 40 triệu | 3,7 GB | 1,3 đến 1,4 GB |
+
+Dữ liệu tăng gấp đôi thì `collect()` cần gần gấp đôi RAM, còn `sink_parquet()` chỉ tăng thêm một chút. Tuy nhiên, không phải phép tính nào cũng chạy streaming được. Gặp những phép tính đó, Polars [tự chuyển về engine in-memory](https://docs.pola.rs/user-guide/concepts/streaming/), nên vẫn có thể tốn nhiều RAM.
+
+## Viết được bằng Polars expression thì đừng dùng function Python
+
+Những đoạn như `pl.col("price") * 2` gọi là **expression**. Polars biết expression đó dùng cột nào, tính gì, nên tối ưu được và chạy bằng Rust trên nhiều core.
+
+Polars cũng cho bạn dùng function Python của riêng mình, qua `map_elements`. Ví dụ, đơn nào có giá trên 50 thì nhân đôi giá:
+
+```python
+def double(p):
+    return p * 2 if p > 50 else p
+
+%timeit df.select(
+    pl.col("price").map_elements(double, return_dtype=pl.Float64)
+)
+```
+
+```text
+1.02 s ± 1.89 ms per loop
+```
+
+Polars không biết bên trong `double` làm gì, nên không tối ưu được. Nó phải đổi từng số thành object Python rồi gọi `double` 10 triệu lần. Code Python cần giữ GIL để chạy, nên 10 triệu lần gọi đó phải chạy lần lượt, không chia cho nhiều core được.
+
+Cùng logic đó, viết bằng expression:
+
+```python
+%timeit df.select(
+    pl.when(pl.col("price") > 50).then(pl.col("price") * 2).otherwise(pl.col("price"))
+)
+```
+
+```text
+19.6 ms ± 241 µs per loop
+```
+
+Nhanh hơn khoảng 50 lần. Vì vậy khi chuyển code pandas có `apply` sang Polars, bạn đừng đổi thẳng thành `map_elements`. Hãy thử viết lại bằng `when`, `then` và các function có sẵn của Polars trước. Chỉ dùng `map_elements` khi không còn cách nào khác.
+
+## Chuyển từ pandas sang Polars
+
+Phần lớn cú pháp có cách viết tương đương:
+
+| pandas | Polars |
+| --- | --- |
+| `df[df["qty"] > 5]` | `df.filter(pl.col("qty") > 5)` |
+| `df[["price", "qty"]]` | `df.select("price", "qty")` |
+| `df.assign(total=...)` | `df.with_columns(total=...)` |
+| `df.groupby("city")["qty"].sum()` | `df.group_by("city").agg(pl.col("qty").sum())` |
+| `df.groupby("city")["qty"].transform("sum")` | `pl.col("qty").sum().over("city")` |
+| `np.where(a, b, c)` | `pl.when(a).then(b).otherwise(c)` |
+| `df.merge(other, on="id", how="left")` | `df.join(other, on="id", how="left")` |
+| `df.sort_values("price")` | `df.sort("price")` |
+
+Cú pháp sai thì có lỗi báo ngay. Những chỗ dưới đây khó thấy hơn, vì code vẫn chạy nhưng kết quả lại khác.
+
+**Polars không có index.** Khi cộng hai Series, pandas ghép theo index chứ không theo vị trí:
+
+```python
+a = pd.Series([1, 2, 3])
+(a + a[::-1]).tolist()
+```
+
+```text
+[2, 4, 6]
+```
+
+Series thứ hai đã đảo ngược, nhưng pandas vẫn ghép 1 với 1, 2 với 2. Polars thì cộng theo đúng vị trí:
+
+```python
+a = pl.Series([1, 2, 3])
+(a + a.reverse()).to_list()
+```
+
+```text
+[4, 4, 4]
+```
+
+Đoạn nào trong code cũ đang dựa vào index để ghép dữ liệu thì phải đổi thành `join` theo một cột cụ thể.
+
+**`group_by` không giữ thứ tự.** Pandas mặc định sắp xếp kết quả theo nhóm. Polars thì không, như đã nói ở phần `group_by`. Cần thứ tự thì thêm `.sort()`, hoặc dùng `maintain_order=True`.
+
+**`null` khác `NaN`.** Trong Polars, `null` là ô trống, còn `NaN` là một số thực đặc biệt. `drop_nulls()` không bỏ `NaN`, và `mean()` bỏ qua `null` nhưng gặp `NaN` thì ra `NaN`:
+
+```python
+pl.Series([1.0, None, 3.0]).mean(), pl.Series([1.0, float("nan"), 3.0]).mean()
+```
+
+```text
+(2.0, nan)
+```
+
+Ngược lại, có một điểm giúp bạn bắt lỗi sớm hơn pandas. `LazyFrame` biết trước các cột và kiểu dữ liệu, nên bạn kiểm tra được cả query mà chưa cần đọc dữ liệu. Nếu viết sai tên cột, lệnh này sẽ báo lỗi:
+
+```python
+query.collect_schema()
+```
+
+```text
+Schema([('customer', Int64), ('total', Float64)])
+```
+
+Khi chuyển một dự án có sẵn, bạn không cần đổi hết một lần. Chọn bước chậm nhất, thường là chỗ đọc file rồi lọc và gom nhóm, viết lại bằng `scan_parquet`, rồi gọi `.to_pandas()` ở cuối để phần code phía sau vẫn chạy như cũ. So kết quả hai bên xong mới đi tiếp bước khác.
+
+## Vậy có nên bỏ pandas không?
+
+**Nên chuyển** nếu dữ liệu từ vài triệu dòng trở lên, đọc từ Parquet hoặc CSV, và công việc chủ yếu là lọc, gom nhóm, join, sắp xếp. Polars cũng hợp khi pandas đang làm máy hết RAM.
+
+**Chưa cần chuyển** nếu bảng nhỏ và code hiện tại chạy đã đủ nhanh. Từ 50 ms xuống 10 ms thì không ai nhận ra, mà bạn vẫn phải viết lại và kiểm tra lại.
+
+**Nên giữ pandas** ở những đoạn dựa nhiều vào index hoặc MultiIndex, và những đoạn dùng thư viện chỉ nhận DataFrame của pandas. Hai thư viện dùng chung trong một dự án được, chỉ cần đổi qua lại ở đúng một hai chỗ.
+
+Có một chỗ cần cẩn thận là `multiprocessing`. Polars đã tự dùng hết các core, nên mở thêm process thường không nhanh hơn. Nếu vẫn cần, hãy dùng `spawn` thay cho `fork`, vì `fork` [có thể làm process con bị treo](https://docs.pola.rs/user-guide/misc/multiprocessing/).
+
+Nếu chỉ nhớ một điều khi bắt đầu dùng Polars, bạn hãy nhớ dùng `scan_parquet` thay cho `read_parquet`. Với query trong bài, chỉ đổi chỗ đó đã giảm từ 178 ms xuống 67,6 ms.
+
+## Nguồn tham khảo
+
+- https://docs.pola.rs/user-guide/concepts/lazy-api/
+- https://docs.pola.rs/user-guide/lazy/optimizations/
+- https://docs.pola.rs/user-guide/migration/pandas/
+- https://docs.pola.rs/user-guide/expressions/user-defined-python-functions/
+- https://pola.rs/posts/polars-string-type/
+- https://github.com/pola-rs/polars/tree/py-1.41.2
