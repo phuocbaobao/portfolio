@@ -9,7 +9,7 @@ const schema = z.object({
   author: z.string().default('Bao Huynh'),
   readTime: z.string().optional(),
   /** Drawing shown beside the post on the blog page. See `covers` in pages/blog/index.astro. */
-  cover: z.enum(['gil', 'pandas']).optional(),
+  cover: z.enum(['gil', 'pandas', 'polars']).optional(),
 });
 const posts = (folder: string) =>
   defineCollection({ loader: glob({ pattern: '**/*.{md,mdx}', base: `./src/content/${folder}` }), schema });
